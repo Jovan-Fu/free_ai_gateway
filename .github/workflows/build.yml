@@ -1,0 +1,181 @@
+name: Build Windows EXE & macOS Binaries
+
+on:
+  push:
+    branches: [ main, master ]
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Read Version
+        id: get_version
+        shell: bash
+        run: |
+          VERSION=$(python -c "import gateway; print(gateway.APP_VERSION)")
+          echo "VERSION=${VERSION}" >> $GITHUB_OUTPUT
+
+      - name: Install PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller
+
+      - name: Build Windows Single-File EXE
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.get_version.outputs.VERSION }}"
+          pyinstaller --noconfirm --clean --onefile --console `
+            --add-data "admin_ui.html;." `
+            --name "FreeAIGateway-v$ver" `
+            gateway.py
+
+      - name: Smoke Test Windows EXE
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.get_version.outputs.VERSION }}"
+          $testDir = Join-Path $env:RUNNER_TEMP "exe_smoke_test"
+          New-Item -ItemType Directory -Force -Path $testDir | Out-Null
+          Copy-Item "dist/FreeAIGateway-v$ver.exe" "$testDir/FreeAIGateway.exe"
+          $proc = Start-Process -FilePath "$testDir/FreeAIGateway.exe" -ArgumentList "--no-browser","--port","18189" -WorkingDirectory $testDir -PassThru
+          try {
+            Start-Sleep -Seconds 3
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:18189/health" -TimeoutSec 5
+            if ($health.status -ne "ok") { throw "Health check failed" }
+            $page = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:18189/" -TimeoutSec 5
+            if ($page.StatusCode -ne 200 -or $page.Content -notmatch "Free AI Gateway") { throw "Embedded admin_ui.html failed" }
+            if (-not (Test-Path "$testDir/config.json")) { throw "config.json was not created next to EXE" }
+            Write-Host "Windows EXE smoke test PASSED!"
+          } finally {
+            if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          }
+
+      - name: Package Windows Release Zip
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.get_version.outputs.VERSION }}"
+          $stage = "dist/win_pkg"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "dist/FreeAIGateway-v$ver.exe" "$stage/"
+          Copy-Item "README.md" "$stage/"
+          Copy-Item "config.example.json" "$stage/"
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/FreeAIGateway-v$ver-Windows.zip" -Force
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FreeAIGateway-v${{ steps.get_version.outputs.VERSION }}-Windows
+          path: |
+            dist/FreeAIGateway-v${{ steps.get_version.outputs.VERSION }}.exe
+            dist/FreeAIGateway-v${{ steps.get_version.outputs.VERSION }}-Windows.zip
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Read Version
+        id: get_version
+        shell: bash
+        run: |
+          VERSION=$(python -c "import gateway; print(gateway.APP_VERSION)")
+          echo "VERSION=${VERSION}" >> $GITHUB_OUTPUT
+
+      - name: Install PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller
+
+      - name: Build macOS Binary
+        shell: bash
+        run: |
+          VER="${{ steps.get_version.outputs.VERSION }}"
+          pyinstaller --noconfirm --clean --onefile --console \
+            --add-data "admin_ui.html:." \
+            --name "FreeAIGateway-v${VER}" \
+            gateway.py
+
+      - name: Package macOS Release Zip
+        shell: bash
+        run: |
+          VER="${{ steps.get_version.outputs.VERSION }}"
+          mkdir -p dist/mac_pkg
+          cp "dist/FreeAIGateway-v${VER}" dist/mac_pkg/
+          cp README.md config.example.json dist/mac_pkg/
+          cd dist/mac_pkg
+          zip -r "../FreeAIGateway-v${VER}-macOS.zip" .
+
+      - name: Upload macOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FreeAIGateway-v${{ steps.get_version.outputs.VERSION }}-macOS
+          path: dist/FreeAIGateway-v${{ steps.get_version.outputs.VERSION }}-macOS.zip
+
+  publish-release:
+    needs: [build-windows, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Read Version
+        id: get_version
+        shell: bash
+        run: |
+          VERSION=$(python -c "import gateway; print(gateway.APP_VERSION)")
+          echo "VERSION=${VERSION}" >> $GITHUB_OUTPUT
+
+      - name: Download Windows Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: FreeAIGateway-v${{ steps.get_version.outputs.VERSION }}-Windows
+          path: artifacts/
+
+      - name: Download macOS Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: FreeAIGateway-v${{ steps.get_version.outputs.VERSION }}-macOS
+          path: artifacts/
+
+      - name: Generate SHA256 Checksums
+        shell: bash
+        run: |
+          cd artifacts
+          sha256sum FreeAIGateway-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Free AI Gateway v${{ steps.get_version.outputs.VERSION }}
+          files: |
+            artifacts/FreeAIGateway-v${{ steps.get_version.outputs.VERSION }}.exe
+            artifacts/FreeAIGateway-v${{ steps.get_version.outputs.VERSION }}-Windows.zip
+            artifacts/FreeAIGateway-v${{ steps.get_version.outputs.VERSION }}-macOS.zip
+            artifacts/SHA256SUMS.txt
+          generate_release_notes: true

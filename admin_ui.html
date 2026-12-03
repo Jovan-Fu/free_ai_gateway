@@ -1,0 +1,1877 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Free AI Gateway - 本地免费 AI 轮询网关</title>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #1e293b;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #16a34a;
+      --success-bg: #dcfce7;
+      --warn: #d97706;
+      --warn-bg: #fef3c7;
+      --danger: #dc2626;
+      --danger-bg: #fee2e2;
+      --info-bg: #eff6ff;
+      --radius: 10px;
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    header {
+      background: linear-gradient(135deg, #1e3a8a, #2563eb);
+      color: #fff;
+      padding: 15px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      box-shadow: 0 2px 8px rgba(30, 58, 138, 0.2);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .brand h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    .badge-header {
+      background: rgba(255,255,255,0.18);
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+    }
+    .container { max-width: 1240px; margin: 18px auto; padding: 0 16px 40px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin-bottom: 18px;
+      box-shadow: var(--shadow);
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .card-title { margin: 0; font-size: 16px; font-weight: 700; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .grid-5 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+    .portal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 12px; }
+    .portal-card {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .portal-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .portal-name { font-weight: 700; font-size: 14px; color: #0f172a; }
+    .portal-links { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+    a.link-btn {
+      display: inline-block;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 6px;
+      border: 1px solid #bfdbfe;
+      background: #fff;
+      color: var(--primary);
+      transition: all 0.15s ease;
+    }
+    a.link-btn:hover { background: var(--info-bg); border-color: var(--primary); }
+    a.link-btn.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    a.link-btn.primary:hover { background: var(--primary-hover); }
+
+    .stat-box {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 11px 13px;
+    }
+    .stat-label { font-size: 12px; color: var(--muted); }
+    .stat-val { font-size: 19px; font-weight: 700; margin-top: 2px; word-break: break-all; }
+    .code-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-top: 6px;
+    }
+    .code-text {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 13px;
+      flex: 1;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+    button {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      transition: all 0.15s ease;
+    }
+    button:hover { background: #f1f5f9; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-success { background: #16a34a; color: #fff; border-color: #16a34a; }
+    .btn-success:hover { background: #15803d; }
+    .btn-danger { color: var(--danger); border-color: #fecaca; }
+    .btn-danger:hover { background: var(--danger-bg); }
+    .btn-sm { padding: 4px 9px; font-size: 12px; }
+    .btn-group { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+    table { width: 100%; border-collapse: collapse; }
+    th, td {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    th { font-size: 12px; color: var(--muted); font-weight: 600; background: #f8fafc; white-space: nowrap; }
+    tr:last-child td { border-bottom: none; }
+    .table-wrap { overflow-x: auto; }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .pill-ok { background: var(--success-bg); color: var(--success); }
+    .pill-warn { background: var(--warn-bg); color: var(--warn); }
+    .pill-err { background: var(--danger-bg); color: var(--danger); }
+    .pill-off { background: #e2e8f0; color: #475569; }
+    .pill-prio { background: var(--info-bg); color: var(--primary); }
+
+    .quota-wrap { min-width: 175px; }
+    .quota-bar-bg {
+      width: 100%;
+      height: 7px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 4px 0;
+    }
+    .quota-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--success);
+      transition: width 0.25s ease;
+    }
+    .quota-bar-fill.warn { background: var(--warn); }
+    .quota-bar-fill.danger { background: var(--danger); }
+    .quota-meta { font-size: 11.5px; color: #334155; display: flex; justify-content: space-between; gap: 6px; }
+
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 12px; font-weight: 600; color: #334155; }
+    input[type="text"], input[type="password"], input[type="number"], select {
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      font-size: 13px;
+      width: 100%;
+      background: #fff;
+      color: var(--text);
+    }
+    input:focus, select:focus { outline: 2px solid #93c5fd; border-color: var(--primary); }
+    .inline-row { display: flex; gap: 6px; align-items: center; }
+    .checkbox-row { display: flex; align-items: center; gap: 8px; padding-top: 6px; }
+
+    .log-list {
+      max-height: 280px;
+      overflow-y: auto;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 12px;
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .log-row {
+      padding: 4px 0;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .log-row:last-child { border-bottom: none; }
+    .log-time { color: #94a3b8; }
+    .log-success { color: #4ade80; }
+    .log-error { color: #f87171; }
+    .log-warning { color: #fbbf24; }
+    .log-info { color: #60a5fa; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: #fff;
+      border-radius: 12px;
+      width: 100%;
+      max-width: 680px;
+      max-height: 92vh;
+      overflow-y: auto;
+      padding: 20px 22px;
+      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
+    }
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      background: #1e293b;
+      color: #fff;
+      padding: 11px 16px;
+      border-radius: 8px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
+      display: none;
+      max-width: 480px;
+      z-index: 200;
+      word-break: break-word;
+    }
+    .toast.show { display: block; }
+    .toast.ok { background: #15803d; }
+    .toast.err { background: #b91c1c; }
+
+    .auth-screen { max-width: 440px; margin: 70px auto; padding: 26px; }
+    .hidden { display: none !important; }
+    .tip-box {
+      background: var(--info-bg);
+      border-left: 4px solid var(--primary);
+      padding: 10px 12px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      color: #1e3a8a;
+      margin-bottom: 12px;
+    }
+    .cf-box {
+      background: #fff7ed;
+      border: 1px solid #fed7aa;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-top: 10px;
+    }
+    .model-picker-box {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-top: 10px;
+    }
+    .danger-box {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      border-left: 4px solid var(--danger);
+      border-radius: 6px;
+      padding: 9px 12px;
+      font-size: 12.5px;
+      color: #991b1b;
+      margin-top: 8px;
+    }
+    .sub-panel {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Free AI Gateway</h1>
+      <span class="badge-header" id="verBadge">v1.3.0 · 仅本机 127.0.0.1</span>
+    </div>
+    <div class="btn-group">
+      <button id="openBackupModalBtn" class="btn-sm">导入 / 导出配置</button>
+      <button id="refreshBtn" class="btn-sm">刷新状态</button>
+      <button id="resetAllCdBtn" class="btn-sm">重置全部冷却</button>
+      <button id="resetUsageBtn" class="btn-sm">清零今日计数</button>
+    </div>
+  </header>
+
+  <!-- 管理口令校验屏 -->
+  <div id="authView" class="card auth-screen hidden">
+    <h2 class="card-title" style="margin-bottom: 8px;">输入本机管理口令</h2>
+    <p class="muted" style="margin-top: 0;">
+      为防止恶意网页越权修改本机网关配置，请粘贴启动黑框窗口中显示的 <code>Admin Token</code>（以 <code>adm-</code> 开头）。
+    </p>
+    <div class="field" style="margin: 14px 0;">
+      <label for="adminTokenInput">Admin Token</label>
+      <input type="password" id="adminTokenInput" placeholder="粘贴 adm-... 口令" />
+    </div>
+    <button id="loginBtn" class="btn-primary" style="width: 100%;">验证并进入后台</button>
+    <p id="authErr" class="muted" style="color: var(--danger); margin-top: 10px;"></p>
+  </div>
+
+  <!-- 主控制台 -->
+  <main id="appView" class="container hidden">
+    <!-- 1. 快速接入与总览 -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">1. 聊天软件 / 机器人统一接入信息</h2>
+          <div class="muted">将下面三项填入支持自定义 OpenAI 接口的聊天软件，后续多平台轮询、冷却避坑全自动完成。</div>
+        </div>
+        <div class="muted" id="uptimeText">运行中</div>
+      </div>
+
+      <div class="grid-3" style="margin-bottom: 14px;">
+        <div>
+          <div class="stat-label">接口地址（Base URL）</div>
+          <div class="code-row">
+            <span class="code-text" id="baseUrlText">http://127.0.0.1:18080/v1</span>
+            <button class="btn-sm" id="copyBaseUrlBtn">复制</button>
+          </div>
+        </div>
+        <div>
+          <div class="stat-label">本机网关密钥（API Key）</div>
+          <div class="code-row">
+            <span class="code-text" id="gwKeyText">••••••••</span>
+            <button class="btn-sm" id="toggleGwKeyBtn">显示</button>
+            <button class="btn-sm" id="copyGwKeyBtn">复制</button>
+          </div>
+        </div>
+        <div>
+          <div class="stat-label">推荐填入的模型名称（Model）</div>
+          <div class="code-row">
+            <span class="code-text">auto</span>
+            <button class="btn-sm" id="copyModelBtn">复制</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-5">
+        <div class="stat-box">
+          <div class="stat-label">今日池子已用 / 预设总日额</div>
+          <div class="stat-val" style="color: var(--primary);" id="mPoolQuota">0 / 0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">就绪可用渠道</div>
+          <div class="stat-val" style="color: var(--success);" id="mReady">0 / 0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">本次启动总请求</div>
+          <div class="stat-val" id="mTotal">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">成功回复</div>
+          <div class="stat-val" style="color: var(--success);" id="mSuccess">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">全部失败</div>
+          <div class="stat-val" style="color: var(--danger);" id="mFailed">0</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 免费 AI 申请与查额度一键传送门 -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">2. 免费 AI 注册申请 Key &amp; 模型额度一键传送门</h2>
+          <div class="muted">全部精选欧美及本机开源合规平台，点击按钮直接跳转官方注册页面、模型清单或实时额度表。</div>
+        </div>
+        <div class="btn-group">
+          <button id="openGoogleBundleBtn" class="btn-success btn-sm">⚡ 一键导入 Google 免费 7 模型 (1,100次/天)</button>
+          <button id="togglePortalsBtn" class="btn-sm">收起传送门</button>
+        </div>
+      </div>
+      <div id="portalGrid" class="portal-grid"></div>
+    </section>
+
+    <!-- 3. 免费渠道池与实时额度 -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">3. 免费 AI 渠道池与实时额度监控</h2>
+          <div class="muted">P1 优先轮询、P2/P3 自动补位；进度条实时追踪今日已用次数、每分钟频率（RPM）、Token 消耗与上游真实剩余额度。</div>
+        </div>
+        <button id="addChannelBtn" class="btn-primary">+ 添加免费渠道</button>
+      </div>
+
+      <div class="tip-box">
+        实时额度说明：本机持久化统计今日每渠道精确调用次数与 Token（重启不丢失、次日自动归零）；若上游返回 <code>x-ratelimit-remaining</code> 响应头（如 Groq / OpenRouter 等）会同步显示真实剩余额度；Google AI Studio 未开放查额度 API，点其名称下方 <b>官方实时表</b> 可一键直达核对。
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>优先级</th>
+              <th>渠道名称 / 模型</th>
+              <th>Key 状态</th>
+              <th>实时额度监控（今日 / RPM / 上游）</th>
+              <th>运行状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="channelTbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 4. 省 Token 与网络设置 -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">4. 长提示词省 Token、冷却与代理设置</h2>
+          <div class="muted">专为“长系统提示词 + 自动聊天”优化，修改后立即生效并保存到本地 <code>config.json</code>。</div>
+        </div>
+      </div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label for="sMaxHist">历史消息最多保留条数（0 = 不裁剪）</label>
+          <input type="number" id="sMaxHist" min="0" max="200" />
+          <span class="muted">推荐填 8~12，始终完整保留你的 System 长提示词，裁掉过旧历史可省 60%+ Token</span>
+        </div>
+        <div class="field">
+          <label for="sProxy">全局上游代理（可选，解决 Google 等直连不通）</label>
+          <input type="text" id="sProxy" placeholder="例如 http://127.0.0.1:7890（留空跟随系统）" />
+          <span class="muted">仅用于远程 HTTPS 渠道，本机 Ollama 始终自动直连</span>
+        </div>
+        <div class="field">
+          <label for="sTimeout">单次请求超时（秒）</label>
+          <input type="number" id="sTimeout" min="10" max="300" />
+        </div>
+        <div class="field">
+          <label for="sCd429">429 限流默认冷却（秒）</label>
+          <input type="number" id="sCd429" min="5" max="3600" />
+        </div>
+        <div class="field">
+          <label for="sCdAuth">403/401/404 异常冷却（秒）</label>
+          <input type="number" id="sCdAuth" min="30" max="86400" />
+        </div>
+        <div class="field">
+          <label for="sMaxRetry">单次请求最多尝试渠道数</label>
+          <input type="number" id="sMaxRetry" min="1" max="20" />
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-top:14px;">
+        <label class="checkbox-row">
+          <input type="checkbox" id="sRequireKey" />
+          <span>要求聊天软件提供本机 Gateway API Key（建议保持勾选，仅老旧软件无法填 Key 时取消）</span>
+        </label>
+        <div class="btn-group">
+          <button id="regenKeyBtn">重新生成本机 API Key</button>
+          <button id="saveSettingsBtn" class="btn-primary">保存设置</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 实时日志 -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">5. 实时调度与切换日志</h2>
+          <div class="muted">仅记录渠道切换、状态码、耗时与 Token 数，绝不记录聊天正文或明文 Key。</div>
+        </div>
+      </div>
+      <div class="log-list" id="logList"></div>
+    </section>
+  </main>
+
+  <!-- 新增/编辑渠道弹窗 -->
+  <div id="channelModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="card-header">
+        <h3 class="card-title" id="modalTitle">添加免费渠道</h3>
+        <button id="closeModalBtn" class="btn-sm">关闭</button>
+      </div>
+
+      <div class="field" style="margin-bottom: 10px;">
+        <label for="fPreset">一键套用合规免费平台模板（欧美 / 本机开源）</label>
+        <select id="fPreset"></select>
+      </div>
+
+      <!-- 当前选中平台的直达链接条 -->
+      <div id="modalPortalBar" class="tip-box hidden" style="margin-bottom: 12px;">
+        <div id="modalPortalText" style="margin-bottom: 6px; font-weight: 600;"></div>
+        <div id="modalPortalLinks" class="portal-links"></div>
+      </div>
+
+      <!-- Cloudflare Account ID 专用辅助输入框 -->
+      <div id="cfAccountBox" class="cf-box hidden">
+        <div class="field">
+          <label for="fCfAccountId">Cloudflare Account ID（粘贴后自动帮你拼好下方 Base URL）</label>
+          <input type="text" id="fCfAccountId" placeholder="例如 32位字母数字 Account ID（点上方“查 Account ID”链接复制）" />
+        </div>
+      </div>
+
+      <div class="form-grid" style="margin-top: 10px;">
+        <div class="field">
+          <label for="fName">渠道名称 *</label>
+          <input type="text" id="fName" placeholder="例如 Google - Gemini 3.5 Flash Lite" />
+        </div>
+        <div class="field">
+          <label for="fModel">上游模型 ID *</label>
+          <div class="inline-row">
+            <input type="text" id="fModel" placeholder="例如 gemini-3.5-flash-lite" />
+            <button id="fetchModelsBtn" type="button" class="btn-sm" style="white-space: nowrap;">🔍 拉取模型</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 自动拉取到的模型列表选择器 -->
+      <div id="modelPickerBox" class="model-picker-box hidden">
+        <div class="inline-row" style="margin-bottom: 6px;">
+          <input type="text" id="modelFilterInput" placeholder="输入关键词筛选（如 flash / lite / llama / free）" />
+          <span id="modelCountLabel" class="muted" style="white-space: nowrap;"></span>
+        </div>
+        <select id="fetchedModelsSelect" size="6" style="width: 100%; font-family: Consolas, monospace; font-size: 12.5px;"></select>
+        <div class="muted" style="margin-top: 4px;">点击列表中任意模型即可自动填入上方「上游模型 ID」。</div>
+      </div>
+
+      <div class="field" style="margin-top: 10px;">
+        <label for="fBaseUrl">上游 Base URL（OpenAI 兼容地址）*</label>
+        <input type="text" id="fBaseUrl" placeholder="https://generativelanguage.googleapis.com/v1beta/openai" />
+      </div>
+
+      <div id="reuseKeyBox" class="field" style="margin-top: 10px;">
+        <label for="fReuseKey">复用已永久保存的账号 Key（同平台换模型免重输）</label>
+        <select id="fReuseKey"></select>
+      </div>
+
+      <div class="field" style="margin-top: 10px;">
+        <label for="fApiKey">上游 API Key / Token <span id="fKeyHint"></span></label>
+        <input type="password" id="fApiKey" placeholder="如需填写新 Key 请粘贴此处；复用或保留原 Key 时留空即可" autocomplete="new-password" />
+      </div>
+
+      <div class="form-grid" style="margin-top: 10px;">
+        <div class="field">
+          <label for="fPriority">优先级（1 最高，同级自动轮询）</label>
+          <input type="number" id="fPriority" min="1" max="99" value="1" />
+        </div>
+        <div class="field">
+          <label for="fDailyLimit">每日参考上限 RPD（用于实时进度条，0=不限）</label>
+          <input type="number" id="fDailyLimit" min="0" max="1000000" value="0" />
+        </div>
+        <div class="field">
+          <label for="fRpmLimit">每分钟参考上限 RPM（0=不限）</label>
+          <input type="number" id="fRpmLimit" min="0" max="10000" value="0" />
+        </div>
+      </div>
+
+      <div class="field" style="margin-top: 10px;">
+        <label for="fProxyUrl">该渠道专用代理（可选，留空用全局设置）</label>
+        <input type="text" id="fProxyUrl" placeholder="http://127.0.0.1:7890" />
+      </div>
+
+      <div style="display:flex; gap:18px; flex-wrap:wrap; margin-top: 10px;">
+        <label class="checkbox-row">
+          <input type="checkbox" id="fEnabled" checked />
+          <span>启用此渠道</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="fUseProxy" checked />
+          <span>允许走代理</span>
+        </label>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:18px;">
+        <button id="cancelModalBtn">取消</button>
+        <button id="saveChannelBtn" class="btn-primary">保存渠道</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 一键导入 Google 7 模型弹窗 -->
+  <div id="googleBundleModal" class="modal-backdrop">
+    <div class="modal" style="max-width: 540px;">
+      <div class="card-header">
+        <h3 class="card-title">⚡ 一键导入 Google AI Studio 免费 7 模型</h3>
+        <button id="closeGoogleModalBtn" class="btn-sm">关闭</button>
+      </div>
+      <div class="tip-box">
+        粘贴 <b>1 个</b> Google AI Studio 免费 API Key，自动为你建好 7 条独立模型渠道并配齐参考上限：<br />
+        • <b>P1 核心主力（同级轮询）</b>：<code>gemini-3.5-flash-lite</code>（500次/天）+ <code>gemini-3.1-flash-lite</code>（500次/天）<br />
+        • <b>P2 备用梯队</b>：<code>gemini-4-hydrogen</code>、<code>gemini-3.8-flash</code>、<code>gemini-3.6-flash</code>、<code>gemini-3-flash-preview</code>、<code>gemini-2.5-flash-lite</code>（各 20次/天）<br />
+        合计 <b>1,100 次/天</b>，25万 TPM 轻松扛住超长提示词！
+      </div>
+      <div class="portal-links" style="margin-bottom: 12px;">
+        <a class="link-btn primary" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">🔑 去申请 Google 免费 Key</a>
+        <a class="link-btn" href="https://aistudio.google.com/rate-limit" target="_blank" rel="noopener noreferrer">📊 核对我的官方实时额度</a>
+      </div>
+      <div class="form-grid" style="margin-bottom: 10px;">
+        <div class="field">
+          <label for="googleBundleTagInput">账号标签（多账号区分，如 号1 / 号2，单号可留空）</label>
+          <input type="text" id="googleBundleTagInput" placeholder="例如 号1 或 号2（互不覆盖）" />
+        </div>
+        <div class="field">
+          <label for="googleBundleReuseSelect">或直接复用已保存的 Google Key</label>
+          <select id="googleBundleReuseSelect"></select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="googleBundleKeyInput">Google AI Studio API Key（新版 AQ.... 或旧版 AIza...；已选复用可留空）</label>
+        <input type="password" id="googleBundleKeyInput" placeholder="粘贴你的 AQ.... 或 AIza... 免费密钥" autocomplete="new-password" />
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
+        <button id="cancelGoogleModalBtn">取消</button>
+        <button id="confirmGoogleBundleBtn" class="btn-success">立即一键导入 7 模型</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 导入 / 导出配置弹窗 -->
+  <div id="backupModal" class="modal-backdrop">
+    <div class="modal" style="max-width: 620px;">
+      <div class="card-header">
+        <h3 class="card-title">导入 / 导出配置（迁移与个人备份）</h3>
+        <button id="closeBackupModalBtn" class="btn-sm">关闭</button>
+      </div>
+
+      <!-- 导出区 -->
+      <div class="sub-panel">
+        <div style="font-weight: 700; margin-bottom: 6px;">⬇️ 导出当前配置为 JSON 文件</div>
+        <div class="muted" style="margin-bottom: 8px;">
+          默认不导出明文 API Key（可安全分享给别人当配置模板）；仅在自己跨电脑迁移或个人私有备份时打开下方开关。本机管理口令 <code>admin_token</code> 永不导出。
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="expIncludeKeys" />
+          <span><b>导出时包含明文 API Key</b>（用于个人完整备份 / 迁移到自己的另一台电脑）</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="expIncludeGwKey" />
+          <span>同时导出本机 <code>Gateway API Key</code>（迁移后聊天软件无需修改 API Key）</span>
+        </label>
+        <div id="expKeyWarning" class="danger-box hidden">
+          ⚠️ 安全提醒：当前已勾选导出明文密钥！下载的文件名会带 <code>WITH_KEYS</code> 标识，请仅存放在个人安全位置，<b>严禁发送给他人、上传公开网盘或提交到 Git 仓库</b>。
+        </div>
+        <div style="margin-top: 12px;">
+          <button id="doExportBtn" class="btn-primary">⬇️ 导出并下载配置 JSON</button>
+        </div>
+      </div>
+
+      <!-- 导入区 -->
+      <div class="sub-panel" style="margin-bottom: 0;">
+        <div style="font-weight: 700; margin-bottom: 6px;">⬆️ 从本地 JSON 文件导入配置</div>
+        <div class="muted" style="margin-bottom: 8px;">
+          支持导入本工具导出的 JSON 备份/模板，或直接导入旧电脑的 <code>config.json</code>。导入前会自动把当前配置备份到本机 <code>config.json.bak</code>。
+        </div>
+        <div class="field" style="margin-bottom: 10px;">
+          <label for="impFileInput">选择配置文件 (.json)</label>
+          <input type="file" id="impFileInput" accept=".json,application/json" />
+        </div>
+        <div id="impPreviewBox" class="tip-box hidden" style="margin-bottom: 10px;"></div>
+
+        <div class="form-grid" style="margin-bottom: 8px;">
+          <div class="field">
+            <label for="impModeSelect">导入模式</label>
+            <select id="impModeSelect">
+              <option value="merge">合并追加（推荐：保留现有渠道与已有 Key）</option>
+              <option value="replace">覆盖替换（用导入文件替换全部渠道）</option>
+            </select>
+          </div>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="impSettingsCheck" checked />
+          <span>同时导入全局设置（历史裁剪条数、代理、超时、冷却时间）</span>
+        </label>
+        <label id="impGwKeyRow" class="checkbox-row hidden">
+          <input type="checkbox" id="impGwKeyCheck" />
+          <span>同时替换本机 <code>Gateway API Key</code>（文件内包含此字段）</span>
+        </label>
+
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top: 14px;">
+          <button id="cancelBackupModalBtn">关闭</button>
+          <button id="doImportBtn" class="btn-success" disabled>⬆️ 确认导入配置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    (function () {
+      let adminToken = "";
+      let lastState = null;
+      let editingChannelId = "";
+      let showGwKey = false;
+      let settingsDirty = false;
+      let portalsCollapsed = false;
+      let fetchedModelsCache = [];
+      let pendingImportBundle = null;
+      let pollTimer = null;
+
+      const $ = (id) => document.getElementById(id);
+
+      function showToast(msg, type) {
+        const el = $("toast");
+        el.textContent = msg;
+        el.className = "toast show" + (type ? " " + type : "");
+        clearTimeout(el._timer);
+        el._timer = setTimeout(() => { el.className = "toast"; }, 5200);
+      }
+
+      async function copyText(text, label) {
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast("已复制 " + label, "ok");
+        } catch (e) {
+          showToast("复制失败，请手动选中复制", "err");
+        }
+      }
+
+      function initTokenFromHash() {
+        const hash = window.location.hash || "";
+        const m = hash.match(/token=([^&]+)/);
+        if (m && m[1]) {
+          adminToken = decodeURIComponent(m[1]);
+          sessionStorage.setItem("fgw_admin_token", adminToken);
+          history.replaceState(null, "", window.location.pathname);
+        } else {
+          adminToken = sessionStorage.getItem("fgw_admin_token") || "";
+        }
+      }
+
+      async function apiFetch(path, options = {}) {
+        const headers = Object.assign({ "X-Admin-Token": adminToken }, options.headers || {});
+        if (options.body && !headers["Content-Type"]) {
+          headers["Content-Type"] = "application/json";
+        }
+        const resp = await fetch(path, Object.assign({}, options, { headers }));
+        const data = await resp.json().catch(() => ({}));
+        if (resp.status === 401) {
+          sessionStorage.removeItem("fgw_admin_token");
+          adminToken = "";
+          showAuthScreen("口令失效或未验证，请输入启动窗口中的 Admin Token");
+          throw new Error("unauthorized");
+        }
+        if (!resp.ok) {
+          throw new Error(data.error || data.message || ("HTTP " + resp.status));
+        }
+        return data;
+      }
+
+      function showAuthScreen(errText) {
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        $("appView").classList.add("hidden");
+        $("authView").classList.remove("hidden");
+        $("authErr").textContent = errText || "";
+      }
+
+      function showAppScreen() {
+        $("authView").classList.add("hidden");
+        $("appView").classList.remove("hidden");
+      }
+
+      function formatUptime(sec) {
+        const h = Math.floor(sec / 3600);
+        const m = Math.floor((sec % 3600) / 60);
+        const s = sec % 60;
+        if (h > 0) return "已稳定运行 " + h + "小时 " + m + "分";
+        if (m > 0) return "已稳定运行 " + m + "分 " + s + "秒";
+        return "已稳定运行 " + s + "秒";
+      }
+
+      function formatTokens(n) {
+        if (!n) return "0";
+        if (n >= 1000000) return (n / 1000000).toFixed(2) + "M";
+        if (n >= 1000) return (n / 1000).toFixed(1) + "K";
+        return String(n);
+      }
+
+      function makeSafeLink(href, label, isPrimary) {
+        const a = document.createElement("a");
+        a.className = "link-btn" + (isPrimary ? " primary" : "");
+        a.textContent = label;
+        a.href = href;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        return a;
+      }
+
+      function makePill(text, cls) {
+        const sp = document.createElement("span");
+        sp.className = "pill " + cls;
+        sp.textContent = text;
+        return sp;
+      }
+
+      function detectPortalId(baseUrl, provider) {
+        const u = (baseUrl || "").toLowerCase();
+        const p = (provider || "").toLowerCase();
+        if (u.includes("generativelanguage.googleapis.com") || p.startsWith("google")) return "google_ai_studio";
+        if (u.includes("api.cloudflare.com") || p.startsWith("cloudflare")) return "cloudflare";
+        if (u.includes("integrate.api.nvidia.com") || p.startsWith("nvidia")) return "nvidia_nim";
+        if (u.includes("openrouter.ai") || p.startsWith("openrouter")) return "openrouter";
+        if (u.includes("api.groq.com") || p.startsWith("groq")) return "groq";
+        if (u.includes("api.sambanova.ai") || p.startsWith("sambanova")) return "sambanova";
+        if (u.includes("11434") || p.startsWith("ollama")) return "ollama";
+        return "";
+      }
+
+      function renderPortals(portals) {
+        const grid = $("portalGrid");
+        grid.textContent = "";
+        for (const p of portals) {
+          const card = document.createElement("div");
+          card.className = "portal-card";
+
+          const top = document.createElement("div");
+          top.className = "portal-top";
+          const nameEl = document.createElement("div");
+          nameEl.className = "portal-name";
+          nameEl.textContent = p.name;
+          top.appendChild(nameEl);
+          top.appendChild(makePill(p.region, "pill-prio"));
+          card.appendChild(top);
+
+          const badgeRow = document.createElement("div");
+          badgeRow.appendChild(makePill(p.badge, "pill-ok"));
+          card.appendChild(badgeRow);
+
+          const desc = document.createElement("div");
+          desc.className = "muted";
+          desc.textContent = p.summary;
+          card.appendChild(desc);
+
+          const links = document.createElement("div");
+          links.className = "portal-links";
+          if (p.key_url) links.appendChild(makeSafeLink(p.key_url, "🔑 " + p.key_label, true));
+          if (p.quota_url) links.appendChild(makeSafeLink(p.quota_url, "📊 " + p.quota_label, false));
+          if (p.docs_url) links.appendChild(makeSafeLink(p.docs_url, "📖 " + p.docs_label, false));
+          card.appendChild(links);
+
+          grid.appendChild(card);
+        }
+      }
+
+      function renderState(st) {
+        lastState = st;
+        $("verBadge").textContent = "v" + st.version + " · 仅本机 " + st.host + ":" + st.port;
+        $("uptimeText").textContent = formatUptime(st.uptime_seconds || 0) + " · 计数日期 " + (st.metrics.usage_date || "");
+        $("baseUrlText").textContent = "http://" + st.host + ":" + st.port + "/v1";
+        $("gwKeyText").textContent = showGwKey ? st.gateway_api_key : (st.gateway_api_key.slice(0, 6) + "••••••••••••" + st.gateway_api_key.slice(-4));
+        $("toggleGwKeyBtn").textContent = showGwKey ? "隐藏" : "显示";
+
+        const budgetTxt = st.metrics.pool_daily_budget > 0 ? String(st.metrics.pool_daily_budget) : "不限";
+        $("mPoolQuota").textContent = (st.metrics.pool_today_used || 0) + " / " + budgetTxt;
+        $("mTotal").textContent = String(st.metrics.total_requests || 0);
+        $("mSuccess").textContent = String(st.metrics.total_success || 0);
+        $("mFailed").textContent = String(st.metrics.total_failed || 0);
+
+        const readyCount = st.channels.filter((c) => {
+          const isLocal = /^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(c.base_url || "");
+          const hasAcc = !(c.base_url || "").includes("YOUR_ACCOUNT_ID");
+          return c.enabled && hasAcc && (c.has_api_key || isLocal) && c.status.cooldown_left === 0;
+        }).length;
+        $("mReady").textContent = readyCount + " / " + st.channels.length;
+
+        if (!settingsDirty) {
+          $("sMaxHist").value = st.max_history_messages;
+          $("sProxy").value = st.default_proxy || "";
+          $("sTimeout").value = st.request_timeout;
+          $("sCd429").value = st.cooldown_429_seconds;
+          $("sCdAuth").value = st.cooldown_auth_seconds;
+          $("sMaxRetry").value = st.max_retries_per_request;
+          $("sRequireKey").checked = !!st.require_api_key;
+        }
+
+        if (!$("portalGrid").childElementCount && st.portals) {
+          renderPortals(st.portals);
+        }
+        renderChannels(st.channels || []);
+        renderLogs(st.logs || []);
+      }
+
+      function renderChannels(channels) {
+        const tbody = $("channelTbody");
+        tbody.textContent = "";
+
+        if (!channels.length) {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.colSpan = 6;
+          td.className = "muted";
+          td.style.textAlign = "center";
+          td.style.padding = "24px";
+          td.textContent = "尚未添加任何渠道，请点击“+ 添加免费渠道”或上方“⚡ 一键导入 Google 免费 7 模型”。";
+          tr.appendChild(td);
+          tbody.appendChild(tr);
+          return;
+        }
+
+        const portals = (lastState && lastState.portals) || [];
+        const sorted = channels.slice().sort((a, b) => (a.priority - b.priority));
+
+        for (const ch of sorted) {
+          const tr = document.createElement("tr");
+
+          // 1. 优先级
+          const tdPrio = document.createElement("td");
+          tdPrio.appendChild(makePill("P" + ch.priority, "pill-prio"));
+          tr.appendChild(tdPrio);
+
+          // 2. 名称、模型与官方直达小链
+          const tdInfo = document.createElement("td");
+          const nameDiv = document.createElement("div");
+          nameDiv.style.fontWeight = "600";
+          nameDiv.textContent = ch.name;
+          tdInfo.appendChild(nameDiv);
+
+          const modelDiv = document.createElement("div");
+          modelDiv.className = "muted";
+          modelDiv.textContent = ch.model + " · " + ch.base_url;
+          tdInfo.appendChild(modelDiv);
+
+          const pid = detectPortalId(ch.base_url, ch.provider);
+          const portal = portals.find((x) => x.id === pid);
+          if (portal && portal.quota_url) {
+            const subLink = document.createElement("a");
+            subLink.href = portal.quota_url;
+            subLink.target = "_blank";
+            subLink.rel = "noopener noreferrer";
+            subLink.style.fontSize = "11.5px";
+            subLink.style.color = "#2563eb";
+            subLink.style.textDecoration = "none";
+            subLink.textContent = "↗ " + portal.quota_label;
+            tdInfo.appendChild(subLink);
+          }
+          tr.appendChild(tdInfo);
+
+          // 3. Key 状态
+          const tdKey = document.createElement("td");
+          const isLocal = /^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(ch.base_url || "");
+          const missingCfAcc = (ch.base_url || "").includes("YOUR_ACCOUNT_ID");
+          if (missingCfAcc) {
+            tdKey.appendChild(makePill("需填 Account ID", "pill-warn"));
+          } else if (ch.has_api_key) {
+            const sp = document.createElement("span");
+            sp.style.fontFamily = "Consolas, monospace";
+            sp.style.fontSize = "12px";
+            sp.textContent = ch.api_key_masked;
+            tdKey.appendChild(sp);
+          } else if (isLocal) {
+            tdKey.appendChild(makePill("本机免 Key", "pill-ok"));
+          } else {
+            tdKey.appendChild(makePill("未填 Key", "pill-warn"));
+          }
+          tr.appendChild(tdKey);
+
+          // 4. 实时额度监控
+          const tdQuota = document.createElement("td");
+          const qWrap = document.createElement("div");
+          qWrap.className = "quota-wrap";
+          const q = ch.quota || {};
+          const usedToday = q.today_requests || 0;
+          const dailyLim = q.daily_limit || 0;
+          const rpmUsed = q.rpm_used || 0;
+          const rpmLim = q.rpm_limit || 0;
+          const todayTok = (q.today_prompt_tokens || 0) + (q.today_completion_tokens || 0);
+
+          const metaRow = document.createElement("div");
+          metaRow.className = "quota-meta";
+          const leftSpan = document.createElement("span");
+          leftSpan.textContent = dailyLim > 0 ? ("今日: " + usedToday + " / " + dailyLim) : ("今日已用: " + usedToday + " 次");
+          const rightSpan = document.createElement("span");
+          rightSpan.className = "muted";
+          rightSpan.textContent = rpmLim > 0 ? ("RPM: " + rpmUsed + "/" + rpmLim) : ("RPM: " + rpmUsed);
+          metaRow.appendChild(leftSpan);
+          metaRow.appendChild(rightSpan);
+          qWrap.appendChild(metaRow);
+
+          if (dailyLim > 0) {
+            const pct = Math.min(100, Math.round((usedToday / dailyLim) * 100));
+            const barBg = document.createElement("div");
+            barBg.className = "quota-bar-bg";
+            const barFill = document.createElement("div");
+            barFill.className = "quota-bar-fill" + (pct >= 90 ? " danger" : (pct >= 70 ? " warn" : ""));
+            barFill.style.width = pct + "%";
+            barBg.appendChild(barFill);
+            qWrap.appendChild(barBg);
+          }
+
+          const tokLine = document.createElement("div");
+          tokLine.className = "muted";
+          tokLine.textContent = "今日 Token: " + formatTokens(todayTok) + (ch.status.last_latency_ms ? (" · " + ch.status.last_latency_ms + "ms") : "");
+          qWrap.appendChild(tokLine);
+
+          // 展示上游响应头返回的真实剩余额度（如 Groq / OpenRouter / SambaNova）
+          const rl = q.live_ratelimit || {};
+          if (rl["x-ratelimit-remaining-requests"] || rl["x-ratelimit-remaining-tokens"]) {
+            const rlDiv = document.createElement("div");
+            rlDiv.style.marginTop = "3px";
+            const parts = [];
+            if (rl["x-ratelimit-remaining-requests"]) {
+              parts.push("剩Req " + rl["x-ratelimit-remaining-requests"] + "/" + (rl["x-ratelimit-limit-requests"] || "?"));
+            }
+            if (rl["x-ratelimit-remaining-tokens"]) {
+              parts.push("剩Tok " + rl["x-ratelimit-remaining-tokens"]);
+            }
+            rlDiv.appendChild(makePill("上游实时: " + parts.join(" · "), "pill-prio"));
+            qWrap.appendChild(rlDiv);
+          }
+          // OpenRouter 专属余额摘要
+          const rq = q.remote_quota || {};
+          if (rq.summary) {
+            const rqDiv = document.createElement("div");
+            rqDiv.style.marginTop = "3px";
+            rqDiv.appendChild(makePill(rq.summary, "pill-ok"));
+            qWrap.appendChild(rqDiv);
+          }
+
+          tdQuota.appendChild(qWrap);
+          tr.appendChild(tdQuota);
+
+          // 5. 运行状态
+          const tdState = document.createElement("td");
+          if (!ch.enabled) {
+            tdState.appendChild(makePill("已停用", "pill-off"));
+          } else if (missingCfAcc || (!ch.has_api_key && !isLocal)) {
+            tdState.appendChild(makePill("待配置", "pill-warn"));
+          } else if (ch.status.cooldown_left > 0) {
+            tdState.appendChild(makePill("冷却中 " + ch.status.cooldown_left + "s", "pill-err"));
+            if (ch.status.cooldown_reason) {
+              const rDiv = document.createElement("div");
+              rDiv.className = "muted";
+              rDiv.textContent = ch.status.cooldown_reason;
+              tdState.appendChild(rDiv);
+            }
+          } else {
+            tdState.appendChild(makePill("就绪可用", "pill-ok"));
+          }
+          const sfDiv = document.createElement("div");
+          sfDiv.className = "muted";
+          sfDiv.textContent = "成/败: " + ch.status.success_count + " / " + ch.status.fail_count;
+          tdState.appendChild(sfDiv);
+          if (ch.status.last_error && ch.status.cooldown_left === 0) {
+            const errDiv = document.createElement("div");
+            errDiv.className = "muted";
+            errDiv.textContent = "上次异常: " + ch.status.last_error.slice(0, 50);
+            tdState.appendChild(errDiv);
+          }
+          tr.appendChild(tdState);
+
+          // 6. 操作按钮
+          const tdAct = document.createElement("td");
+          const grp = document.createElement("div");
+          grp.className = "btn-group";
+
+          const btnTest = document.createElement("button");
+          btnTest.className = "btn-sm btn-primary";
+          btnTest.textContent = "测试";
+          btnTest.onclick = async () => {
+            btnTest.disabled = true;
+            btnTest.textContent = "测中...";
+            try {
+              const r = await apiFetch("/api/admin/channels/test", {
+                method: "POST",
+                body: JSON.stringify({ id: ch.id }),
+              });
+              showToast((r.ok ? "[成功] " : "[失败] ") + ch.name + " (" + r.latency_ms + "ms): " + r.message, r.ok ? "ok" : "err");
+              await loadState();
+            } catch (e) {
+              showToast("测试失败: " + e.message, "err");
+            } finally {
+              btnTest.disabled = false;
+              btnTest.textContent = "测试";
+            }
+          };
+          grp.appendChild(btnTest);
+
+          const btnQuota = document.createElement("button");
+          btnQuota.className = "btn-sm";
+          btnQuota.textContent = "查额度";
+          btnQuota.onclick = async () => {
+            btnQuota.disabled = true;
+            try {
+              const r = await apiFetch("/api/admin/channels/quota", {
+                method: "POST",
+                body: JSON.stringify({ id: ch.id }),
+              });
+              showToast(r.message, "ok");
+              await loadState();
+            } catch (e) {
+              showToast("查询失败: " + e.message, "err");
+            } finally {
+              btnQuota.disabled = false;
+            }
+          };
+          grp.appendChild(btnQuota);
+
+          const btnEdit = document.createElement("button");
+          btnEdit.className = "btn-sm";
+          btnEdit.textContent = "编辑";
+          btnEdit.onclick = () => openChannelModal(ch, false);
+          grp.appendChild(btnEdit);
+
+          const btnClone = document.createElement("button");
+          btnClone.className = "btn-sm";
+          btnClone.textContent = "复制换模型";
+          btnClone.title = "保留同一个账号 Key 与配置，快速新增该平台的另一个模型";
+          btnClone.onclick = () => openChannelModal(ch, true);
+          grp.appendChild(btnClone);
+
+          const btnToggle = document.createElement("button");
+          btnToggle.className = "btn-sm";
+          btnToggle.textContent = ch.enabled ? "停用" : "启用";
+          btnToggle.onclick = async () => {
+            try {
+              await apiFetch("/api/admin/channels/toggle", {
+                method: "POST",
+                body: JSON.stringify({ id: ch.id, enabled: !ch.enabled }),
+              });
+              await loadState();
+            } catch (e) {
+              showToast("操作失败: " + e.message, "err");
+            }
+          };
+          grp.appendChild(btnToggle);
+
+          if (ch.status.cooldown_left > 0) {
+            const btnReset = document.createElement("button");
+            btnReset.className = "btn-sm";
+            btnReset.textContent = "解冷";
+            btnReset.onclick = async () => {
+              await apiFetch("/api/admin/reset-cooldowns", {
+                method: "POST",
+                body: JSON.stringify({ id: ch.id }),
+              });
+              await loadState();
+            };
+            grp.appendChild(btnReset);
+          }
+
+          const btnDel = document.createElement("button");
+          btnDel.className = "btn-sm btn-danger";
+          btnDel.textContent = "删除";
+          btnDel.onclick = async () => {
+            if (!confirm("确定删除渠道【" + ch.name + "】吗？")) return;
+            try {
+              await apiFetch("/api/admin/channels/delete", {
+                method: "POST",
+                body: JSON.stringify({ id: ch.id }),
+              });
+              showToast("已删除渠道", "ok");
+              await loadState();
+            } catch (e) {
+              showToast("删除失败: " + e.message, "err");
+            }
+          };
+          grp.appendChild(btnDel);
+
+          tdAct.appendChild(grp);
+          tr.appendChild(tdAct);
+          tbody.appendChild(tr);
+        }
+      }
+
+      function renderLogs(logs) {
+        const box = $("logList");
+        box.textContent = "";
+        if (!logs.length) {
+          const empty = document.createElement("div");
+          empty.style.color = "#94a3b8";
+          empty.textContent = "暂无调用日志。填好 Key 后点「测试」或让聊天软件发消息即可在此看到实时切换轨迹。";
+          box.appendChild(empty);
+          return;
+        }
+        for (const item of logs) {
+          const row = document.createElement("div");
+          row.className = "log-row";
+
+          const t = document.createElement("span");
+          t.className = "log-time";
+          t.textContent = "[" + item.time + "]";
+          row.appendChild(t);
+
+          const ev = document.createElement("span");
+          ev.className = "log-" + (item.level || "info");
+          ev.textContent = "[" + item.event + "]";
+          row.appendChild(ev);
+
+          if (item.channel) {
+            const ch = document.createElement("span");
+            ch.textContent = item.channel + (item.model ? " (" + item.model + ")" : "");
+            row.appendChild(ch);
+          }
+          if (item.latency_ms) {
+            const lat = document.createElement("span");
+            lat.style.color = "#94a3b8";
+            lat.textContent = item.latency_ms + "ms";
+            row.appendChild(lat);
+          }
+          if (item.detail) {
+            const det = document.createElement("span");
+            det.style.color = "#cbd5e1";
+            det.textContent = item.detail;
+            row.appendChild(det);
+          }
+          box.appendChild(row);
+        }
+      }
+
+      function syncModalPortalAndCloudflare(baseUrl, provider) {
+        const pid = detectPortalId(baseUrl, provider);
+        const portals = (lastState && lastState.portals) || [];
+        const portal = portals.find((x) => x.id === pid);
+
+        const bar = $("modalPortalBar");
+        if (portal) {
+          bar.classList.remove("hidden");
+          $("modalPortalText").textContent = portal.name + "：" + portal.summary;
+          const linksBox = $("modalPortalLinks");
+          linksBox.textContent = "";
+          if (portal.key_url) linksBox.appendChild(makeSafeLink(portal.key_url, "🔑 " + portal.key_label, true));
+          if (portal.quota_url) linksBox.appendChild(makeSafeLink(portal.quota_url, "📊 " + portal.quota_label, false));
+          if (portal.docs_url) linksBox.appendChild(makeSafeLink(portal.docs_url, "📖 " + portal.docs_label, false));
+        } else {
+          bar.classList.add("hidden");
+        }
+
+        const cfBox = $("cfAccountBox");
+        if (pid === "cloudflare") {
+          cfBox.classList.remove("hidden");
+          const m = (baseUrl || "").match(/\/accounts\/([^/]+)\/ai\//i);
+          if (m && m[1] && m[1] !== "YOUR_ACCOUNT_ID") {
+            $("fCfAccountId").value = m[1];
+          } else if (!m || m[1] === "YOUR_ACCOUNT_ID") {
+            $("fCfAccountId").value = "";
+          }
+        } else {
+          cfBox.classList.add("hidden");
+        }
+      }
+
+      function populatePresets() {
+        const sel = $("fPreset");
+        sel.textContent = "";
+        const opt0 = document.createElement("option");
+        opt0.value = "";
+        opt0.textContent = "-- 选择预设快速填入（也可手动填写自定义 OpenAI 兼容平台）--";
+        sel.appendChild(opt0);
+
+        const presets = (lastState && lastState.presets) || [];
+        for (const p of presets) {
+          const opt = document.createElement("option");
+          opt.value = p.provider;
+          opt.textContent = p.label;
+          sel.appendChild(opt);
+        }
+      }
+
+      function renderFetchedModelsList(filterText) {
+        const sel = $("fetchedModelsSelect");
+        sel.textContent = "";
+        const kw = (filterText || "").trim().toLowerCase();
+        const filtered = kw ? fetchedModelsCache.filter((m) => m.toLowerCase().includes(kw)) : fetchedModelsCache;
+        $("modelCountLabel").textContent = "匹配 " + filtered.length + " / " + fetchedModelsCache.length + " 个";
+        for (const m of filtered) {
+          const opt = document.createElement("option");
+          opt.value = m;
+          opt.textContent = m;
+          sel.appendChild(opt);
+        }
+      }
+
+      function extractCfAccountId(url) {
+        const m = (url || "").match(/\/accounts\/([^/]+)\/ai\//i);
+        return (m && m[1] && m[1] !== "YOUR_ACCOUNT_ID") ? m[1] : "";
+      }
+
+      function findSavedCloudflareAccountId() {
+        const channels = (lastState && lastState.channels) || [];
+        for (const c of channels) {
+          const acc = extractCfAccountId(c.base_url);
+          if (acc) return acc;
+        }
+        return "";
+      }
+
+      function populateReuseKeys(preferredPortalId, preferredChannelId) {
+        const sel = $("fReuseKey");
+        sel.textContent = "";
+        const channels = ((lastState && lastState.channels) || []).filter((c) => c.has_api_key);
+
+        const optNone = document.createElement("option");
+        optNone.value = "";
+        optNone.textContent = editingChannelId
+          ? "-- 保持当前渠道原 Key 不变（或在下方粘贴新 Key）--"
+          : "-- 手动在下方粘贴新 Key（或选一条复用已存 Key）--";
+        sel.appendChild(optNone);
+
+        // 按平台分组去重显示（保留每个唯一脱敏 Key 的代表渠道，同平台排最前）
+        const sorted = channels.slice().sort((a, b) => {
+          const aMatch = detectPortalId(a.base_url, a.provider) === preferredPortalId ? 0 : 1;
+          const bMatch = detectPortalId(b.base_url, b.provider) === preferredPortalId ? 0 : 1;
+          return aMatch - bMatch;
+        });
+
+        let autoSelectId = "";
+        const seenMaskByPortal = new Set();
+        for (const c of sorted) {
+          const pid = detectPortalId(c.base_url, c.provider) || "custom";
+          const dedupKey = pid + "|" + c.api_key_masked + "|" + extractCfAccountId(c.base_url);
+          if (seenMaskByPortal.has(dedupKey) && c.id !== preferredChannelId) continue;
+          seenMaskByPortal.add(dedupKey);
+
+          const opt = document.createElement("option");
+          opt.value = c.id;
+          const acc = extractCfAccountId(c.base_url);
+          opt.textContent = "复用 [" + c.name + "] 的密钥 (" + c.api_key_masked + (acc ? (" · Account " + acc.slice(0, 6) + "...") : "") + ")";
+          sel.appendChild(opt);
+
+          if (!autoSelectId && preferredPortalId && pid === preferredPortalId && !editingChannelId) {
+            autoSelectId = c.id;
+          }
+        }
+
+        if (preferredChannelId && channels.some((c) => c.id === preferredChannelId)) {
+          sel.value = preferredChannelId;
+        } else if (autoSelectId) {
+          sel.value = autoSelectId;
+        } else {
+          sel.value = "";
+        }
+        updateKeyHintBadge();
+      }
+
+      function updateKeyHintBadge() {
+        const hint = $("fKeyHint");
+        hint.textContent = "";
+        const reuseId = $("fReuseKey").value;
+        const channels = (lastState && lastState.channels) || [];
+        if (reuseId) {
+          const src = channels.find((c) => c.id === reuseId);
+          if (src) {
+            hint.appendChild(makePill("已复用 " + src.api_key_masked + "（免重填）", "pill-ok"));
+            return;
+          }
+        }
+        if (editingChannelId) {
+          const cur = channels.find((c) => c.id === editingChannelId);
+          if (cur && cur.has_api_key) {
+            hint.appendChild(makePill("已永久保存 " + cur.api_key_masked + "（留空保持不变）", "pill-ok"));
+            return;
+          }
+        }
+      }
+
+      function openChannelModal(ch, isCloneMode) {
+        populatePresets();
+        const clone = !!isCloneMode && !!ch;
+        editingChannelId = (ch && !clone) ? ch.id : "";
+        fetchedModelsCache = [];
+        $("modelPickerBox").classList.add("hidden");
+        $("modelFilterInput").value = "";
+
+        if (clone) {
+          $("modalTitle").textContent = "复制换模型 - 共用 [" + ch.name + "] 的密钥";
+        } else {
+          $("modalTitle").textContent = ch ? ("编辑渠道 - " + ch.name) : "添加免费渠道";
+        }
+        $("fPreset").value = "";
+        $("fName").value = ch ? (clone ? (ch.name + " - 新模型") : ch.name) : "";
+        $("fModel").value = ch ? ch.model : "";
+        $("fBaseUrl").value = ch ? ch.base_url : "";
+        $("fApiKey").value = "";
+        $("fPriority").value = ch ? ch.priority : 1;
+        $("fDailyLimit").value = ch ? (ch.daily_limit || 0) : 0;
+        $("fRpmLimit").value = ch ? (ch.rpm_limit || 0) : 0;
+        $("fProxyUrl").value = ch ? (ch.proxy_url || "") : "";
+        $("fEnabled").checked = ch ? !!ch.enabled : true;
+        $("fUseProxy").checked = ch ? !!ch.use_proxy : true;
+
+        const pid = ch ? detectPortalId(ch.base_url, ch.provider) : "";
+        populateReuseKeys(pid, clone ? ch.id : "");
+        syncModalPortalAndCloudflare(ch ? ch.base_url : "", ch ? ch.provider : "");
+        $("channelModal").classList.add("open");
+      }
+
+      function closeChannelModal() {
+        $("channelModal").classList.remove("open");
+      }
+
+      async function loadState() {
+        const st = await apiFetch("/api/admin/state");
+        showAppScreen();
+        renderState(st);
+      }
+
+      function startPolling() {
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(() => {
+          const anyModalOpen =
+            $("channelModal").classList.contains("open") ||
+            $("googleBundleModal").classList.contains("open") ||
+            $("backupModal").classList.contains("open");
+          if (!anyModalOpen && adminToken) {
+            loadState().catch(() => {});
+          }
+        }, 4000);
+      }
+
+      // 导入 / 导出配置弹窗逻辑
+      function openBackupModal() {
+        $("expIncludeKeys").checked = false;
+        $("expIncludeGwKey").checked = false;
+        $("expKeyWarning").classList.add("hidden");
+        $("impFileInput").value = "";
+        pendingImportBundle = null;
+        $("impPreviewBox").classList.add("hidden");
+        $("impPreviewBox").textContent = "";
+        $("impModeSelect").value = "merge";
+        $("impSettingsCheck").checked = true;
+        $("impGwKeyCheck").checked = false;
+        $("impGwKeyRow").classList.add("hidden");
+        $("doImportBtn").disabled = true;
+        $("backupModal").classList.add("open");
+      }
+
+      function closeBackupModal() {
+        $("backupModal").classList.remove("open");
+      }
+
+      $("openBackupModalBtn").onclick = openBackupModal;
+      $("closeBackupModalBtn").onclick = closeBackupModal;
+      $("cancelBackupModalBtn").onclick = closeBackupModal;
+
+      function syncExportWarning() {
+        const risky = $("expIncludeKeys").checked || $("expIncludeGwKey").checked;
+        $("expKeyWarning").classList.toggle("hidden", !risky);
+      }
+      $("expIncludeKeys").addEventListener("change", syncExportWarning);
+      $("expIncludeGwKey").addEventListener("change", syncExportWarning);
+
+      $("doExportBtn").onclick = async () => {
+        const includeKeys = $("expIncludeKeys").checked;
+        const includeGwKey = $("expIncludeGwKey").checked;
+        $("doExportBtn").disabled = true;
+        try {
+          const r = await apiFetch("/api/admin/config/export", {
+            method: "POST",
+            body: JSON.stringify({ include_keys: includeKeys, include_gateway_key: includeGwKey }),
+          });
+          const jsonText = JSON.stringify(r.bundle, null, 2);
+          const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const now = new Date();
+          const stamp =
+            String(now.getFullYear()) +
+            String(now.getMonth() + 1).padStart(2, "0") +
+            String(now.getDate()).padStart(2, "0");
+          const fname = (includeKeys || includeGwKey)
+            ? ("free_ai_gateway_backup_WITH_KEYS_" + stamp + ".json")
+            : ("free_ai_gateway_template_" + stamp + ".json");
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = fname;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast("配置已导出: " + fname, "ok");
+          await loadState();
+        } catch (e) {
+          showToast("导出失败: " + e.message, "err");
+        } finally {
+          $("doExportBtn").disabled = false;
+        }
+      };
+
+      $("impFileInput").addEventListener("change", async (e) => {
+        pendingImportBundle = null;
+        $("doImportBtn").disabled = true;
+        $("impPreviewBox").classList.add("hidden");
+        $("impGwKeyRow").classList.add("hidden");
+        $("impGwKeyCheck").checked = false;
+
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const parsed = JSON.parse(text);
+          if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.channels)) {
+            throw new Error("文件中未找到有效的 channels 渠道数组");
+          }
+          const chCount = parsed.channels.length;
+          const keyCount = parsed.channels.filter((c) => c && typeof c.api_key === "string" && c.api_key.trim().length > 0).length;
+          const settingsObj = (parsed.settings && typeof parsed.settings === "object") ? parsed.settings : parsed;
+          const hasGwKey = !!(settingsObj && typeof settingsObj.gateway_api_key === "string" && settingsObj.gateway_api_key.trim().length >= 12);
+
+          pendingImportBundle = parsed;
+          $("impPreviewBox").textContent =
+            "已读取文件【" + file.name + "】：包含 " + chCount + " 条渠道（其中 " + keyCount + " 条含 API Key）" +
+            (parsed.exported_at ? (" · 导出时间 " + parsed.exported_at) : "") +
+            (hasGwKey ? " · 含 Gateway API Key" : "");
+          $("impPreviewBox").classList.remove("hidden");
+          if (hasGwKey) {
+            $("impGwKeyRow").classList.remove("hidden");
+          }
+          $("doImportBtn").disabled = false;
+        } catch (err) {
+          showToast("解析配置文件失败: " + err.message, "err");
+        }
+      });
+
+      $("doImportBtn").onclick = async () => {
+        if (!pendingImportBundle) {
+          showToast("请先选择有效的 JSON 配置文件", "err");
+          return;
+        }
+        const mode = $("impModeSelect").value;
+        if (mode === "replace" && !confirm("确认以【覆盖替换】模式导入吗？当前渠道列表将被替换（旧配置会自动备份为 config.json.bak）。")) {
+          return;
+        }
+        $("doImportBtn").disabled = true;
+        try {
+          const r = await apiFetch("/api/admin/config/import", {
+            method: "POST",
+            body: JSON.stringify({
+              bundle: pendingImportBundle,
+              mode: mode,
+              import_settings: $("impSettingsCheck").checked,
+              import_gateway_key: $("impGwKeyCheck").checked,
+            }),
+          });
+          settingsDirty = false;
+          closeBackupModal();
+          showToast(r.message, "ok");
+          await loadState();
+        } catch (e) {
+          showToast("导入失败: " + e.message, "err");
+        } finally {
+          $("doImportBtn").disabled = false;
+        }
+      };
+
+      // 事件绑定
+      $("togglePortalsBtn").onclick = () => {
+        portalsCollapsed = !portalsCollapsed;
+        $("portalGrid").classList.toggle("hidden", portalsCollapsed);
+        $("togglePortalsBtn").textContent = portalsCollapsed ? "展开传送门" : "收起传送门";
+      };
+
+      $("openGoogleBundleBtn").onclick = () => {
+        $("googleBundleKeyInput").value = "";
+        $("googleBundleTagInput").value = "";
+        const sel = $("googleBundleReuseSelect");
+        sel.textContent = "";
+        const opt0 = document.createElement("option");
+        opt0.value = "";
+        opt0.textContent = "-- 不复用（在下方粘贴新 Key）--";
+        sel.appendChild(opt0);
+
+        const gChs = ((lastState && lastState.channels) || []).filter(
+          (c) => c.has_api_key && detectPortalId(c.base_url, c.provider) === "google_ai_studio"
+        );
+        const seen = new Set();
+        for (const c of gChs) {
+          if (seen.has(c.api_key_masked)) continue;
+          seen.add(c.api_key_masked);
+          const opt = document.createElement("option");
+          opt.value = c.id;
+          opt.textContent = "复用已保存 Google Key (" + c.api_key_masked + ")";
+          sel.appendChild(opt);
+        }
+        if (gChs.length === 1) sel.value = gChs[0].id;
+        $("googleBundleModal").classList.add("open");
+      };
+      $("closeGoogleModalBtn").onclick = () => $("googleBundleModal").classList.remove("open");
+      $("cancelGoogleModalBtn").onclick = () => $("googleBundleModal").classList.remove("open");
+      $("confirmGoogleBundleBtn").onclick = async () => {
+        const k = $("googleBundleKeyInput").value.trim();
+        const reuseId = $("googleBundleReuseSelect").value;
+        const tag = $("googleBundleTagInput").value.trim();
+        if (!k && !reuseId) {
+          showToast("请粘贴 Google AI Studio API Key，或选择复用已保存的 Key", "err");
+          return;
+        }
+        $("confirmGoogleBundleBtn").disabled = true;
+        try {
+          const r = await apiFetch("/api/admin/channels/import-google", {
+            method: "POST",
+            body: JSON.stringify({ api_key: k, account_tag: tag, reuse_key_from_channel_id: reuseId }),
+          });
+          $("googleBundleModal").classList.remove("open");
+          showToast(r.message, "ok");
+          await loadState();
+        } catch (e) {
+          showToast("导入失败: " + e.message, "err");
+        } finally {
+          $("confirmGoogleBundleBtn").disabled = false;
+        }
+      };
+
+      $("fReuseKey").onchange = () => {
+        const rid = $("fReuseKey").value;
+        if (rid) {
+          const src = ((lastState && lastState.channels) || []).find((c) => c.id === rid);
+          if (src) {
+            const acc = extractCfAccountId(src.base_url);
+            if (acc && detectPortalId($("fBaseUrl").value, $("fPreset").value) === "cloudflare") {
+              $("fCfAccountId").value = acc;
+              $("fBaseUrl").value = "https://api.cloudflare.com/client/v4/accounts/" + acc + "/ai/v1";
+            }
+          }
+        }
+        updateKeyHintBadge();
+      };
+
+      $("fApiKey").addEventListener("input", () => {
+        if ($("fApiKey").value.trim()) {
+          $("fReuseKey").value = "";
+          updateKeyHintBadge();
+        }
+      });
+
+      $("fPreset").onchange = () => {
+        const val = $("fPreset").value;
+        const p = ((lastState && lastState.presets) || []).find((x) => x.provider === val);
+        if (!p) return;
+
+        // 切换 Cloudflare 预设时，自动保留当前框里或已保存渠道里的 Account ID，绝不重置为空！
+        let nextBaseUrl = p.base_url;
+        if (p.portal_id === "cloudflare") {
+          const keepAcc = $("fCfAccountId").value.trim() || extractCfAccountId($("fBaseUrl").value) || findSavedCloudflareAccountId();
+          if (keepAcc) {
+            nextBaseUrl = "https://api.cloudflare.com/client/v4/accounts/" + keepAcc + "/ai/v1";
+          }
+        }
+
+        $("fName").value = p.label.split(" (")[0];
+        $("fBaseUrl").value = nextBaseUrl;
+        $("fModel").value = p.model;
+        $("fPriority").value = p.priority;
+        $("fDailyLimit").value = p.daily_limit || 0;
+        $("fRpmLimit").value = p.rpm_limit || 0;
+        $("fUseProxy").checked = !!p.use_proxy;
+        syncModalPortalAndCloudflare(nextBaseUrl, p.provider);
+
+        // 如果是新建渠道，自动选中同平台已保存的 Key 复用，无需重输！
+        if (!editingChannelId) {
+          populateReuseKeys(p.portal_id, "");
+        } else {
+          updateKeyHintBadge();
+        }
+      };
+
+      $("fBaseUrl").addEventListener("input", () => {
+        syncModalPortalAndCloudflare($("fBaseUrl").value, $("fPreset").value);
+      });
+
+      $("fCfAccountId").addEventListener("input", () => {
+        const acc = $("fCfAccountId").value.trim();
+        if (acc) {
+          $("fBaseUrl").value = "https://api.cloudflare.com/client/v4/accounts/" + acc + "/ai/v1";
+        } else {
+          $("fBaseUrl").value = "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1";
+        }
+      });
+
+      $("fetchModelsBtn").onclick = async () => {
+        $("fetchModelsBtn").disabled = true;
+        $("fetchModelsBtn").textContent = "拉取中...";
+        try {
+          const keyInput = $("fApiKey").value.trim();
+          const r = await apiFetch("/api/admin/channels/fetch-models", {
+            method: "POST",
+            body: JSON.stringify({
+              id: editingChannelId,
+              reuse_key_from_channel_id: $("fReuseKey").value,
+              base_url: $("fBaseUrl").value.trim(),
+              api_key: (editingChannelId && !keyInput) ? "__KEEP__" : keyInput,
+              use_proxy: $("fUseProxy").checked,
+              proxy_url: $("fProxyUrl").value.trim(),
+            }),
+          });
+          fetchedModelsCache = r.models || [];
+          $("modelPickerBox").classList.remove("hidden");
+          $("modelFilterInput").value = "";
+          renderFetchedModelsList("");
+          showToast(r.message, "ok");
+        } catch (e) {
+          showToast("拉取模型失败: " + e.message, "err");
+        } finally {
+          $("fetchModelsBtn").disabled = false;
+          $("fetchModelsBtn").textContent = "🔍 拉取模型";
+        }
+      };
+
+      $("modelFilterInput").addEventListener("input", () => {
+        renderFetchedModelsList($("modelFilterInput").value);
+      });
+
+      $("fetchedModelsSelect").addEventListener("change", () => {
+        const val = $("fetchedModelsSelect").value;
+        if (val) {
+          $("fModel").value = val;
+          showToast("已选中模型: " + val, "ok");
+        }
+      });
+
+      $("loginBtn").onclick = async () => {
+        adminToken = $("adminTokenInput").value.trim();
+        if (!adminToken) {
+          $("authErr").textContent = "请输入 Admin Token";
+          return;
+        }
+        try {
+          await loadState();
+          sessionStorage.setItem("fgw_admin_token", adminToken);
+          startPolling();
+        } catch (e) {
+          $("authErr").textContent = "口令校验失败，请核对启动窗口中的 Admin Token";
+        }
+      };
+
+      $("adminTokenInput").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") $("loginBtn").click();
+      });
+
+      $("refreshBtn").onclick = () => loadState().then(() => showToast("状态已刷新", "ok")).catch(() => {});
+      $("resetAllCdBtn").onclick = async () => {
+        try {
+          await apiFetch("/api/admin/reset-cooldowns", { method: "POST", body: JSON.stringify({}) });
+          showToast("已重置全部渠道冷却状态", "ok");
+          await loadState();
+        } catch (e) {
+          showToast("操作失败: " + e.message, "err");
+        }
+      };
+      $("resetUsageBtn").onclick = async () => {
+        if (!confirm("确定清零本机记录的今日使用计数吗？（仅重置本机统计，不影响平台官方已用额度）")) return;
+        try {
+          await apiFetch("/api/admin/reset-usage", { method: "POST", body: JSON.stringify({}) });
+          showToast("已清零今日计数", "ok");
+          await loadState();
+        } catch (e) {
+          showToast("操作失败: " + e.message, "err");
+        }
+      };
+
+      $("copyBaseUrlBtn").onclick = () => copyText($("baseUrlText").textContent, "Base URL");
+      $("copyModelBtn").onclick = () => copyText("auto", "模型名 auto");
+      $("toggleGwKeyBtn").onclick = () => {
+        showGwKey = !showGwKey;
+        if (lastState) renderState(lastState);
+      };
+      $("copyGwKeyBtn").onclick = () => {
+        if (lastState) copyText(lastState.gateway_api_key, "本机网关 API Key");
+      };
+
+      $("addChannelBtn").onclick = () => openChannelModal(null);
+      $("closeModalBtn").onclick = closeChannelModal;
+      $("cancelModalBtn").onclick = closeChannelModal;
+
+      $("saveChannelBtn").onclick = async () => {
+        const keyInput = $("fApiKey").value.trim();
+        const reuseId = $("fReuseKey").value;
+        const payload = {
+          id: editingChannelId,
+          name: $("fName").value.trim(),
+          provider: $("fPreset").value || detectPortalId($("fBaseUrl").value.trim(), "") || "custom",
+          base_url: $("fBaseUrl").value.trim(),
+          model: $("fModel").value.trim(),
+          api_key: (editingChannelId && !keyInput) ? "__KEEP__" : keyInput,
+          reuse_key_from_channel_id: (!keyInput && reuseId) ? reuseId : "",
+          priority: Number($("fPriority").value) || 1,
+          daily_limit: Number($("fDailyLimit").value) || 0,
+          rpm_limit: Number($("fRpmLimit").value) || 0,
+          proxy_url: $("fProxyUrl").value.trim(),
+          enabled: $("fEnabled").checked,
+          use_proxy: $("fUseProxy").checked,
+        };
+        try {
+          await apiFetch("/api/admin/channels", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
+          closeChannelModal();
+          showToast("渠道保存成功", "ok");
+          await loadState();
+        } catch (e) {
+          showToast("保存失败: " + e.message, "err");
+        }
+      };
+
+      for (const id of ["sMaxHist", "sProxy", "sTimeout", "sCd429", "sCdAuth", "sMaxRetry", "sRequireKey"]) {
+        $(id).addEventListener("input", () => { settingsDirty = true; });
+        $(id).addEventListener("change", () => { settingsDirty = true; });
+      }
+
+      async function saveGlobalSettings(regenKey) {
+        const payload = {
+          max_history_messages: Number($("sMaxHist").value) || 0,
+          default_proxy: $("sProxy").value.trim(),
+          request_timeout: Number($("sTimeout").value) || 90,
+          cooldown_429_seconds: Number($("sCd429").value) || 65,
+          cooldown_auth_seconds: Number($("sCdAuth").value) || 1800,
+          max_retries_per_request: Number($("sMaxRetry").value) || 8,
+          require_api_key: $("sRequireKey").checked,
+          regenerate_gateway_key: !!regenKey,
+        };
+        try {
+          await apiFetch("/api/admin/settings", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
+          settingsDirty = false;
+          showToast(regenKey ? "已重新生成本机 API Key，请同步更新聊天软件" : "全局设置已保存", "ok");
+          await loadState();
+        } catch (e) {
+          showToast("保存设置失败: " + e.message, "err");
+        }
+      }
+
+      $("saveSettingsBtn").onclick = () => saveGlobalSettings(false);
+      $("regenKeyBtn").onclick = () => {
+        if (!confirm("确定重新生成本机 Gateway API Key 吗？旧 Key 将立即失效。")) return;
+        saveGlobalSettings(true);
+      };
+
+      initTokenFromHash();
+      if (adminToken) {
+        loadState().then(startPolling).catch(() => {});
+      } else {
+        showAuthScreen("");
+      }
+    })();
+  </script>
+</body>
+</html>

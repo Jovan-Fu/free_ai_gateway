@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Free AI Gateway v1.3.1 - 极简透明本地多免费 Key 轮询与故障转移网关
+Free AI Gateway v1.3.2 - 极简透明本地多免费 Key 轮询与故障转移网关
 特点：
 - 100% Python 官方标准库，零第三方依赖，源码透明可审，支持 PyInstaller 单文件 EXE 打包
 - 仅监听本机 127.0.0.1，防公网暴露、防 SSRF、防 DNS Rebinding、防 CSRF、密钥自动脱敏
@@ -11,10 +11,12 @@ Free AI Gateway v1.3.1 - 极简透明本地多免费 Key 轮询与故障转移�
 """
 
 import collections
+import copy
 import datetime
 import hmac
 import http.server
 import http.client
+import io
 import ipaddress
 import json
 import os
@@ -23,6 +25,7 @@ import secrets
 import socket
 import socketserver
 import ssl
+import struct
 import sys
 import threading
 import time
@@ -30,6 +33,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
+import zlib
 
 def get_runtime_dirs() -> tuple:
     """
@@ -46,7 +50,7 @@ def get_runtime_dirs() -> tuple:
     return data_dir, resource_dir
 
 
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.3.2"
 BASE_DIR, RESOURCE_DIR = get_runtime_dirs()
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 USAGE_PATH = os.path.join(BASE_DIR, "usage_stats.json")
@@ -58,9 +62,150 @@ MAX_ADMIN_BODY_BYTES = 1 * 1024 * 1024  # 1 MB
 MAX_LOGS = 200
 MAX_CONCURRENT_CONNECTIONS = 64
 CLIENT_SOCKET_TIMEOUT = 30  # 秒（客户端连接读写超时，防御慢连接耗尽线程）
+MAX_CLIENT_REQUEST_SECONDS = 60  # 请求行、请求头与请求体的总读取期限
 
 # 强制仅允许本机监听
 LOOPBACK_HOST = "127.0.0.1"
+
+# 内置高辨识度网页图标（蓝青渐变圆角底 + 白色闪电路由徽标 + 金色双节点，零外部依赖）
+FAVICON_SVG = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">'
+    b'<defs>'
+    b'<linearGradient id="g" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">'
+    b'<stop offset="0%" stop-color="#1d4ed8"/>'
+    b'<stop offset="55%" stop-color="#0284c7"/>'
+    b'<stop offset="100%" stop-color="#06b6d4"/>'
+    b'</linearGradient>'
+    b'</defs>'
+    b'<rect x="2" y="2" width="60" height="60" rx="15" fill="url(#g)"/>'
+    b'<rect x="3" y="3" width="58" height="58" rx="14" fill="none" stroke="#ffffff" stroke-opacity="0.28" stroke-width="2"/>'
+    b'<circle cx="17" cy="17" r="4.2" fill="#fde047"/>'
+    b'<circle cx="47" cy="47" r="4.2" fill="#fde047"/>'
+    b'<path d="M36 10 L17 35 H31 L27 54 L47 29 H33 Z" fill="#ffffff"/>'
+    b'</svg>'
+)
+
+
+def _point_in_poly(x: float, y: float, poly: list) -> bool:
+    inside = False
+    x1, y1 = poly[-1]
+    for x2, y2 in poly:
+        if (y1 > y) != (y2 > y):
+            if x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+                inside = not inside
+        x1, y1 = x2, y2
+    return inside
+
+
+def _encode_png(width: int, height: int, rgba: bytes) -> bytes:
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+    stride = width * 4
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)
+        raw.extend(rgba[y * stride : (y + 1) * stride])
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+        + chunk(b"IEND", b"")
+    )
+
+
+def _downsample_rgba_2x(width: int, height: int, rgba: bytes) -> bytes:
+    nw, nh = width // 2, height // 2
+    out = bytearray(nw * nh * 4)
+    for y in range(nh):
+        y0 = (y * 2) * width
+        y1 = (y * 2 + 1) * width
+        for x in range(nw):
+            i00 = (y0 + x * 2) * 4
+            i10 = i00 + 4
+            i01 = (y1 + x * 2) * 4
+            i11 = i01 + 4
+            a00, a10, a01, a11 = rgba[i00 + 3], rgba[i10 + 3], rgba[i01 + 3], rgba[i11 + 3]
+            a_sum = a00 + a10 + a01 + a11
+            di = (y * nw + x) * 4
+            if a_sum == 0:
+                continue
+            for c in range(3):
+                v = rgba[i00 + c] * a00 + rgba[i10 + c] * a10 + rgba[i01 + c] * a01 + rgba[i11 + c] * a11
+                out[di + c] = min(255, (v + a_sum // 2) // a_sum)
+            out[di + 3] = (a_sum + 2) // 4
+    return bytes(out)
+
+
+def _build_favicon_assets() -> tuple:
+    """用 Python 标准库生成抗锯齿 64x64 PNG 与多尺寸 (16x16 + 32x32) 标准 .ico 图标，兼容所有浏览器。"""
+    bolt = [(36.0, 10.0), (17.0, 35.0), (31.0, 35.0), (27.0, 54.0), (47.0, 29.0), (33.0, 29.0)]
+    size = 64
+    rgba64 = bytearray(size * size * 4)
+    offsets = (0.25, 0.75)
+
+    for py in range(size):
+        for px in range(size):
+            r_acc = g_acc = b_acc = a_acc = 0.0
+            for oy in offsets:
+                y = py + oy
+                dy = max(abs(y - 32.0) - 15.0, 0.0)
+                for ox in offsets:
+                    x = px + ox
+                    dx = max(abs(x - 32.0) - 15.0, 0.0)
+                    dist_sq = dx * dx + dy * dy
+                    if dist_sq > 225.0:
+                        continue
+                    t = (x + y) / 128.0
+                    if t <= 0.55:
+                        k = t / 0.55
+                        r = 29.0 + (2.0 - 29.0) * k
+                        g = 78.0 + (132.0 - 78.0) * k
+                        b = 216.0 + (199.0 - 216.0) * k
+                    else:
+                        k = (t - 0.55) / 0.45
+                        r = 2.0 + (6.0 - 2.0) * k
+                        g = 132.0 + (182.0 - 132.0) * k
+                        b = 199.0 + (212.0 - 199.0) * k
+                    if 156.25 <= dist_sq <= 210.25:
+                        r = r * 0.72 + 255.0 * 0.28
+                        g = g * 0.72 + 255.0 * 0.28
+                        b = b * 0.72 + 255.0 * 0.28
+                    if (x - 17.0) ** 2 + (y - 17.0) ** 2 <= 19.36 or (x - 47.0) ** 2 + (y - 47.0) ** 2 <= 19.36:
+                        r, g, b = 253.0, 224.0, 71.0
+                    elif _point_in_poly(x, y, bolt):
+                        r, g, b = 255.0, 255.0, 255.0
+                    r_acc += r
+                    g_acc += g
+                    b_acc += b
+                    a_acc += 255.0
+            if a_acc > 0.0:
+                n = a_acc / 255.0
+                idx = (py * size + px) * 4
+                rgba64[idx] = int(r_acc / n + 0.5)
+                rgba64[idx + 1] = int(g_acc / n + 0.5)
+                rgba64[idx + 2] = int(b_acc / n + 0.5)
+                rgba64[idx + 3] = int(a_acc / 4.0 + 0.5)
+
+    rgba64_b = bytes(rgba64)
+    rgba32_b = _downsample_rgba_2x(64, 64, rgba64_b)
+    rgba16_b = _downsample_rgba_2x(32, 32, rgba32_b)
+
+    png64 = _encode_png(64, 64, rgba64_b)
+    png32 = _encode_png(32, 32, rgba32_b)
+    png16 = _encode_png(16, 16, rgba16_b)
+
+    header = struct.pack("<HHH", 0, 1, 2)
+    off16 = 6 + 16 * 2
+    off32 = off16 + len(png16)
+    ent16 = struct.pack("<BBBBHHII", 16, 16, 0, 0, 1, 32, len(png16), off16)
+    ent32 = struct.pack("<BBBBHHII", 32, 32, 0, 0, 1, 32, len(png32), off32)
+    return png64, header + ent16 + ent32 + png16 + png32
+
+
+FAVICON_PNG, FAVICON_ICO = _build_favicon_assets()
 
 # 合规免费 AI 平台一键传送门（严格仅含欧美及本机开源平台，不含中国/俄罗斯/朝鲜平台）
 PROVIDER_PORTALS = [
@@ -534,6 +679,8 @@ def validate_proxy_url(proxy_url: str) -> tuple:
         return False, "代理地址仅支持 http:// 或 https:// 格式（例如 http://127.0.0.1:7890）"
     if not parsed.hostname or not parsed.port:
         return False, "代理地址必须包含主机与端口（例如 http://127.0.0.1:7890）"
+    if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        return False, "代理地址不支持路径、查询参数或片段"
     return True, p
 
 
@@ -1459,8 +1606,13 @@ class GatewayState:
                 for settings in [settings_out] + channels_out:
                     field = "default_proxy" if settings is settings_out else "proxy_url"
                     proxy = urllib.parse.urlsplit(settings.get(field, ""))
-                    if proxy.username is not None or proxy.password is not None:
-                        settings[field] = urllib.parse.urlunsplit(proxy._replace(netloc=proxy.netloc.rsplit("@", 1)[-1]))
+                    settings[field] = urllib.parse.urlunsplit(proxy._replace(
+                        netloc=proxy.netloc.rsplit("@", 1)[-1], path="", query="", fragment=""))
+                # Also sanitize non-channel settings; a gateway key is exported only by explicit opt-in.
+                gateway_key = settings_out.pop("gateway_api_key", None)
+                bundle["settings"] = redact_object(settings_out, self.collect_all_secrets())
+                if include_gateway_key and gateway_key:
+                    bundle["settings"]["gateway_api_key"] = gateway_key
                 for item in channels_out:
                     item["extra_headers"] = {}
                 bundle["channels"] = redact_object(channels_out, self.collect_all_secrets())
@@ -1609,8 +1761,12 @@ class GatewayState:
             # 3. 写入前自动备份当前 config.json -> config.json.bak
             try:
                 self._save_json_atomic(self.config_path + ".bak", self.config)
-            except Exception:
-                pass
+            except OSError:
+                return False, "旧配置备份失败，导入已取消，现有渠道与密钥未更改"
+
+            original_config = self.config
+            original_stats = copy.deepcopy(self.channel_stats)
+            self.config = copy.deepcopy(self.config)
 
             # 4. 应用全局设置（严禁改写 host / admin_token）
             if validated_settings:
@@ -1658,7 +1814,12 @@ class GatewayState:
                         existing_list.append(new_ch)
                         added += 1
 
-            self._save_json_atomic(self.config_path, self.config)
+            try:
+                self._save_json_atomic(self.config_path, self.config)
+            except OSError:
+                self.config = original_config
+                self.channel_stats = original_stats
+                return False, "配置保存失败，已保留原有渠道与密钥"
             mode_label = "覆盖替换" if mode == "replace" else "合并追加"
             msg = f"导入成功（{mode_label}）：新增 {added} 条、更新 {updated} 条渠道（旧配置已自动备份为 config.json.bak）"
             self.add_log("success", "导入配置", detail=msg)
@@ -2366,6 +2527,26 @@ def test_single_channel(state: GatewayState, ch_id: str) -> dict:
     }
 
 
+class DeadlineSocketReader(io.RawIOBase):
+    """A buffered reader must recheck the absolute deadline on every socket receive."""
+
+    def __init__(self, sock, deadline, idle_timeout):
+        super().__init__()
+        self.sock = sock
+        self.deadline = deadline
+        self.idle_timeout = idle_timeout
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        remaining = self.deadline() - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("客户端请求读取超过总时间限制")
+        self.sock.settimeout(min(self.idle_timeout, remaining))
+        return self.sock.recv_into(buffer)
+
+
 class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -2419,6 +2600,13 @@ def make_handler_class(state: GatewayState):
         protocol_version = "HTTP/1.1"
         timeout = CLIENT_SOCKET_TIMEOUT
 
+        def setup(self):
+            super().setup()
+            self._read_deadline = time.monotonic() + MAX_CLIENT_REQUEST_SECONDS
+            self.rfile.close()
+            self.rfile = io.BufferedReader(DeadlineSocketReader(
+                self.connection, lambda: self._read_deadline, self.timeout))
+
         def log_message(self, format, *args):
             pass
 
@@ -2444,6 +2632,7 @@ def make_handler_class(state: GatewayState):
             return True
 
         def handle_one_request(self):
+            self._read_deadline = time.monotonic() + MAX_CLIENT_REQUEST_SECONDS
             try:
                 super().handle_one_request()
             except (socket.timeout, TimeoutError, ConnectionError):
@@ -2498,6 +2687,8 @@ def make_handler_class(state: GatewayState):
             except (socket.timeout, TimeoutError):
                 self.close_connection = True
                 return None, "读取客户端请求体超时"
+            finally:
+                self.connection.settimeout(self.timeout)
             try:
                 data = json.loads(raw.decode("utf-8"))
                 if not isinstance(data, dict):
@@ -2581,6 +2772,33 @@ def make_handler_class(state: GatewayState):
 
         def do_GET(self):
             path = urllib.parse.urlparse(self.path).path
+
+            if path == "/favicon.png":
+                self._send_bytes(
+                    200,
+                    "image/png",
+                    FAVICON_PNG,
+                    extra_headers={"Cache-Control": "public, max-age=3600"},
+                )
+                return
+
+            if path == "/favicon.ico":
+                self._send_bytes(
+                    200,
+                    "image/x-icon",
+                    FAVICON_ICO,
+                    extra_headers={"Cache-Control": "public, max-age=3600"},
+                )
+                return
+
+            if path == "/favicon.svg":
+                self._send_bytes(
+                    200,
+                    "image/svg+xml",
+                    FAVICON_SVG,
+                    extra_headers={"Cache-Control": "public, max-age=3600"},
+                )
+                return
 
             if path in ("/", "/index.html", "/admin"):
                 if not os.path.exists(ADMIN_HTML_PATH):
@@ -2767,6 +2985,7 @@ def make_handler_class(state: GatewayState):
             last_status = 502
             last_error_summary = "所有候选渠道均调用失败"
             dispatched_any = False
+            all_request_secrets = []
 
             for ch in attempts:
                 ch_id = ch["id"]
@@ -2782,6 +3001,10 @@ def make_handler_class(state: GatewayState):
 
                 dispatched_any = True
                 fwd_payload, trimmed_count = clean_openai_payload(payload, ch_model, max_history)
+                # Retain this request's credentials even if the channel is edited while waiting upstream.
+                request_secrets = state.collect_all_secrets(
+                    [ch.get("api_key", "")] + list((ch.get("extra_headers") or {}).values()))
+                all_request_secrets.extend(request_secrets)
                 t0 = time.monotonic()
                 status, resp_headers, resp_or_err, retry_after = open_upstream_request(ch, fwd_payload, timeout, default_proxy)
 
@@ -2798,7 +3021,7 @@ def make_handler_class(state: GatewayState):
                     status, resp_headers, resp_or_err, retry_after = open_upstream_request(ch, folded, timeout, default_proxy)
 
                 latency_ms = int((time.monotonic() - t0) * 1000)
-                sec_list = state.collect_all_secrets()
+                sec_list = request_secrets + state.collect_all_secrets()
 
                 if status == 200 and hasattr(resp_or_err, "read"):
                     ctype = resp_headers.get("content-type", "").lower()
@@ -2907,7 +3130,7 @@ def make_handler_class(state: GatewayState):
 
             with state.lock:
                 state.total_failed += 1
-            safe_summary = sanitize_error_text(last_error_summary, 240, secrets_to_redact=state.collect_all_secrets())
+            safe_summary = sanitize_error_text(last_error_summary, 240, secrets_to_redact=all_request_secrets + state.collect_all_secrets())
             prefix_msg = (
                 "指定渠道调用失败（已按隔离策略不切换到其他平台）。详情: "
                 if is_pinned

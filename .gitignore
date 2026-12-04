@@ -1,0 +1,19 @@
+# 严禁将包含真实 API Key 与管理口令的本地配置及备份提交到任何仓库
+config.json
+config.json.tmp
+config.json.bak
+config.json.bak*
+*WITH_KEYS*.json
+usage_stats.json
+usage_stats.json.tmp
+.security-backups/
+
+# 运行期与打包产物
+runtime/
+build/
+dist/
+*.spec
+*.exe
+__pycache__/
+*.pyc
+*.log

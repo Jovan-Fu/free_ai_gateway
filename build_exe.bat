@@ -16,13 +16,13 @@ if errorlevel 1 (
 )
 
 for /f "delims=" %%V in ('python -c "import gateway; print(gateway.APP_VERSION)"') do set "APP_VER=%%V"
-if not defined APP_VER set "APP_VER=1.3.1"
+if not defined APP_VER exit /b 1
 
 echo [1/3] 检查 PyInstaller...
 python -m PyInstaller --version >nul 2>nul
 if errorlevel 1 (
     echo [提示] 未检测到 PyInstaller，正在通过官方 pip 安装...
-    python -m pip install --upgrade pyinstaller
+    python -m pip install -r requirements-build.txt
     if errorlevel 1 (
         echo [错误] 安装 PyInstaller 失败，请检查网络或代理后重试。
         pause
@@ -30,8 +30,9 @@ if errorlevel 1 (
     )
 )
 
-echo [2/3] 正在打包单文件 FreeAIGateway-v%APP_VER%.exe（自动内嵌 admin_ui.html）...
+echo [2/3] 正在打包单文件 FreeAIGateway-v%APP_VER%.exe（自动内嵌 admin_ui.html 与 app.ico 图标）...
 python -m PyInstaller --noconfirm --clean --onefile --console ^
+    --icon "app.ico" ^
     --add-data "admin_ui.html;." ^
     --name "FreeAIGateway-v%APP_VER%" ^
     gateway.py

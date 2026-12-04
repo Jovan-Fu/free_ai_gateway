@@ -1,55 +1,57 @@
-# Free AI Gateway（本地免费 AI 多 Key 轮询与故障转移网关）
+# Free AI Gateway
 
-> **当前版本**：`v1.3.1` · **开源协议**：MIT · **核心依赖**：100% Python 标准库（零第三方依赖）
+本地 OpenAI 兼容 API 网关，支持多渠道优先级、同级轮询、故障切换、流式回复和用量统计。当前版本 **v1.3.2**，MIT 许可。网关源码仅使用 Python 标准库，管理页面不使用外部 CDN。
 
-专为 **自动聊天软件 / 机器人 + 超长提示词** 打造的极简透明本地 OpenAI 兼容 API 网关。所有密钥与请求均在本机处理，不经过任何第三方中转服务器。
+## Windows 下载与启动
 
----
+从 [最新 Release](https://github.com/Jovan-Fu/free_ai_gateway/releases/latest) 下载 `FreeAIGateway-v1.3.2.exe`，放入一个可写的独立目录，双击运行，无需安装 Python。ZIP 包额外包含说明、许可证和无个人密钥的示例配置。
 
-## 核心特点
-- **零第三方依赖 · 源码透明可审**：100% Python 官方标准库 + 纯原生零 CDN 管理网页，杜绝第三方依赖投毒风险。
-- **开箱即用 · 免安装 Python**：
-  - **方式 A（推荐）**：直接从 GitHub Releases 下载自动构建好的免安装单文件 **`FreeAIGateway-v*.exe`**，双击即用；
-  - **方式 B（源码运行）**：双击 **`run.bat`**，若目标电脑未安装 Python，脚本会自动从官方 `python.org` 拉取约 11MB 绿色嵌入式运行包到 `runtime\python\`（不弹向导、不写注册表）并自动启动。
-- **多平台免费额度自动拼池与无感切换**：
-  - 支持按优先级（P1/P2/P3）分组、同优先级轮询（Round-Robin）与单次请求内 `429/403/5xx` 自动故障转移；
-  - 内置欧美及本机合规免费平台一键注册/查额度传送门（Google AI Studio、Cloudflare Workers AI、NVIDIA NIM、OpenRouter、Groq、SambaNova、本机 Ollama），支持弹窗内 **「🔍 拉取模型」** 自动获取平台在线模型 ID；
-  - 支持 **Google AI Studio 7 模型一键导入**（含多账号标签防覆盖）、**同平台 Key 安全复用** 与 **「复制换模型」**。
-- **配置一键导入 / 导出（带导出 Key 安全开关）**：
-  - 默认导出**不含明文 Key** 的安全模板；个人备份或迁移时可勾选导出明文 Key（永不导出本机 `admin_token`）；导入前自动备份旧配置为 `config.json.bak`。
-- **纵深安全加固**：
-  - 强制仅监听 `127.0.0.1`、并发连接上限（64）与客户端超时（30s）；
-  - 管理口令（`admin_token`）与接口密钥（`gateway_api_key`）分离；全量秘密值与 Bearer Token 彻底脱敏；
-  - 禁止跨域重定向与 HTTPS→HTTP 降级重定向；DNS 解析层 SSRF 防护；
-  - 严格执行每渠道 RPD/RPM 限额与冷却跳过；显式指定单一渠道失败时严格隔离，不跨平台转发。
+启动后浏览器打开本地管理页面 `http://127.0.0.1:18080/`。请保持控制台运行。`config.json` 和 `usage_stats.json` 保存在 EXE 同级目录，管理页面已经内置在 EXE 中。
 
----
+1. 在管理页面添加渠道并填写自己的平台 API Key，使用“测试”检查连通性。
+2. 在聊天软件中设置 Base URL 为 `http://127.0.0.1:18080/v1`。
+3. API Key 填管理页面显示的 Gateway API Key，模型填 `auto`。
 
-## 快速开始（3 步）
+`auto` 会在已启用渠道之间切换，请求内容会发送到实际选中的平台。需要固定平台时，使用模型列表中的 `ch:<渠道名>` 或渠道 ID；该渠道不可用时直接返回错误。
 
-1. **启动服务**：
-   - 下载 Release 里的 **`FreeAIGateway-v*.exe`** 直接双击；或源码目录下双击 **`run.bat`**。
-   - 浏览器自动打开 `http://127.0.0.1:18080/`（请保持控制台黑框运行，配置文件 `config.json` 保存在程序同级目录）。
-2. **填入免费 Key**：
-   - 在后台第 2 区点击传送门申请免费 Key，或点 **「⚡ 一键导入 Google 免费 7 模型」**，配置好后点每行 **「测试」** 确认变绿。
-   - 如长提示词较耗 Token，建议在第 4 区将 **「历史消息最多保留条数」** 设为 `8~10`。
-3. **接入你的聊天软件**：
-   - **Base URL**：`http://127.0.0.1:18080/v1`（部分旧软件填 `http://127.0.0.1:18080/v1/chat/completions`）
-   - **API Key**：复制后台第 1 区的本机 `Gateway API Key`
-   - **Model**：`auto`
+平台免费额度及可用模型以各平台官方控制台为准；预设限额与本机计数不能替代平台账单或完整账号用量。
 
----
+## 升级与配置迁移
 
-## 自动打包 EXE（GitHub Actions & 本地）
+关闭旧版，将新版 EXE 放回原目录，保留原来的 `config.json`，不需要重新输入密钥。不要用 `config.example.json` 覆盖个人配置。
 
-### 1. GitHub Actions 自动云端打包（推荐）
-本仓库已内置 [`.github/workflows/build.yml`](.github/workflows/build.yml)：
-- 每次 `git push` 到 `main` / `master` 分支时，GitHub Actions 会自动在云端构建 **Windows 单文件 `.exe`**（并自动执行启动与内置页面冒烟测试）及 **macOS 二进制包**，可在仓库 `Actions` 页下载构件；
-- 推送版本号标签时自动创建 **GitHub Release** 并附带 SHA256 校验文件：
-  ```bash
-  git tag v1.3.1
-  git push origin v1.3.1
-  ```
+管理页面支持合并导入、覆盖导入与导出配置。默认导出移除秘密值；选择包含明文 Key 的导出文件只用于个人备份。导入前必须成功保存 `config.json.bak`，否则取消操作。配置与备份是明文文件，不要上传或分享。
 
-### 2. 本地 Windows 一键打包
-在装有 Python 3.9+ 的 Windows 电脑上，直接双击运行 **`build_exe.bat`**，即可在 `dist\` 目录生成独立的 **`FreeAIGateway-v1.3.1.exe`**。
+## 安全行为
+
+- 固定监听 `127.0.0.1`，接口与管理口令分开验证，检查本机 Host/Origin。
+- 日志与错误过滤已配置的秘密值，包括请求进行中被替换的旧 Key。
+- 拒绝跨域、跨端口及 HTTPS 降级重定向；实际连接固定到校验过的 IP，TLS 校验原始域名。
+- 远程上游使用 HTTPS；显式本机地址允许 HTTP，便于接入 Ollama 等本地服务。
+- 配置与请求阶段执行 DNS 检查；仅支持代理端 DNS、而本机无法解析上游域名的环境需要先解决本机 DNS。
+- 每渠道 RPD/RPM 原子预留，失败、重试与后台测试均计数；冷却或达限渠道会被跳过。
+- 连接并发上限 64，空闲读取超时 30 秒，客户端请求总读取期限 60 秒。
+
+程序未使用商业代码签名证书签名。Release 提供 `SHA256SUMS.txt` 校验下载完整性；发布包不包含个人配置、调用用量或备份。
+
+## 源码运行与本地构建
+
+源码运行：在 Python 3.9+ 环境运行 `python gateway.py`，或双击 `run.bat`。无 Python 时，批处理脚本会从 python.org 下载嵌入式运行包。
+
+Windows 打包：安装构建依赖后双击 `build_exe.bat`，或运行：
+
+```powershell
+python -m pip install -r requirements-build.txt
+python -m unittest discover -s tests -v
+python -m PyInstaller --noconfirm --clean --onefile --console --icon app.ico --add-data "admin_ui.html;." --name FreeAIGateway-v1.3.2 gateway.py
+python scripts/smoke_binary.py dist/FreeAIGateway-v1.3.2.exe --version 1.3.2
+python scripts/package_release.py --version 1.3.2 --platform Windows
+```
+
+## GitHub Actions 发布
+
+推送 main/master 会构建 Windows 和 macOS 程序，执行自动测试与二进制启动、页面/图标、鉴权和配置重启保留检查，然后上传构件。
+
+以下任一方式在全部检查通过后创建 Release：推送与 `APP_VERSION` 一致的版本标签；手动运行 workflow 并选择 `publish`；或版本提交信息含 `[release]`。现有正式版本不会被覆盖，发布新内容需先递增版本号。
+
+Windows 构建使用 x64 托管运行器；macOS 包使用当次 macOS 运行器的原生架构。完整变更见 [RELEASE_NOTES.md](RELEASE_NOTES.md)。

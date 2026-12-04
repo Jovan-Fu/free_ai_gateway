@@ -1,0 +1,10 @@
+# 确保 Windows 批处理脚本在 Git 拉取或打包下载时始终保持 CRLF (\r\n) 换行符，防止 cmd.exe 解析乱码或断行
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.py text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.ico binary
+*.png binary

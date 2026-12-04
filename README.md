@@ -1,10 +1,10 @@
 # Free AI Gateway
 
-本地 OpenAI 兼容 API 网关，支持多渠道优先级、同级轮询、故障切换、流式回复和用量统计。当前版本 **v1.3.3**，MIT 许可。网关源码仅使用 Python 标准库，管理页面不使用外部 CDN。
+本地 OpenAI 兼容 API 网关，支持多渠道优先级、同级轮询、故障切换、流式回复和用量统计。当前版本 **v1.3.2**，MIT 许可。网关源码仅使用 Python 标准库，管理页面不使用外部 CDN。
 
 ## Windows 下载与启动
 
-从 [最新 Release](https://github.com/Jovan-Fu/free_ai_gateway/releases/latest) 下载 `FreeAIGateway-v1.3.3-Windows-Portable.zip`，完整解压后打开 `FreeAIGateway-v1.3.3` 文件夹，双击其中的 EXE，无需安装 Python。请保留同级的 `_internal` 文件夹，不能只复制 EXE。
+从 [最新 Release](https://github.com/Jovan-Fu/free_ai_gateway/releases/latest) 下载 `FreeAIGateway-v1.3.2-Windows.zip`，完整解压后打开 `FreeAIGateway-v1.3.2` 文件夹，双击其中的 EXE，无需安装 Python。请保留同级的 `_internal` 文件夹，不能只复制 EXE。
 
 启动后浏览器打开本地管理页面 `http://127.0.0.1:18080/`。请保持控制台运行。`config.json` 和 `usage_stats.json` 保存在 EXE 同级目录，管理页面和运行依赖位于 `_internal` 中。目录版直接使用这些文件，启动时不再将整个程序解压到系统临时目录，也没有使用 UPX。
 
@@ -43,8 +43,8 @@ Windows 打包：安装构建依赖后双击 `build_exe.bat`，或运行：
 ```powershell
 python -m pip install -r requirements-build.txt
 python -m unittest discover -s tests -v
-python -m PyInstaller --noconfirm --clean --onedir --noupx --console --icon app.ico --add-data "admin_ui.html;." --name FreeAIGateway-v1.3.3 gateway.py
-python scripts/smoke_binary.py dist/FreeAIGateway-v1.3.3.exe --version 1.3.2
+python -m PyInstaller --noconfirm --clean --onedir --noupx --console --icon app.ico --add-data "admin_ui.html;." --name FreeAIGateway-v1.3.2 gateway.py
+python scripts/smoke_binary.py dist/FreeAIGateway-v1.3.2.exe --version 1.3.2
 python scripts/package_release.py --version 1.3.2 --platform Windows
 ```
 

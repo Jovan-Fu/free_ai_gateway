@@ -1,12 +1,12 @@
-# Free AI Gateway v1.3.3
+# Free AI Gateway v1.3.2（仅重新打包，应用内容不变）
 
 ## Windows 改为目录版
 
-Windows 下载 `FreeAIGateway-v1.3.3-Windows-Portable.zip`，完整解压后，双击文件夹内的 `FreeAIGateway-v1.3.3.exe`。无需安装 Python。
+Windows 下载 `FreeAIGateway-v1.3.2-Windows.zip`，完整解压后，双击文件夹内的 `FreeAIGateway-v1.3.2.exe`。无需安装 Python。
 
 ```text
-FreeAIGateway-v1.3.3/
-  FreeAIGateway-v1.3.3.exe
+FreeAIGateway-v1.3.2/
+  FreeAIGateway-v1.3.2.exe
   _internal/                 ← 运行依赖和管理页面，必须保留
   README.md
   config.example.json
@@ -28,4 +28,4 @@ FreeAIGateway-v1.3.3/
 
 目录版避开了单文件启动时自解压的行为，但不能保证所有杀毒软件都不误报。程序仍未使用商业代码签名证书签名；无需关闭杀毒软件或设置全盘排除。Release 提供 SHA-256 校验文件，发布包没有个人配置、用量或密钥。
 
-v1.3.2 的安全修复与英文 Windows 输出兼容性修复继续保留。
+应用的 gateway.py 和 admin_ui.html 与原 v1.3.2 标签逐字节一致；仅调整 Windows 打包、分发和相关验证。原有 macOS 附件保持不变。

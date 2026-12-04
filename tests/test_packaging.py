@@ -15,7 +15,7 @@ class PackagingTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
         self.root=pathlib.Path(self.temp.name)
-        self.name='FreeAIGateway-v1.3.3'
+        self.name='FreeAIGateway-v1.3.2'
         self.bundle=self.root/'dist'/self.name
         (self.bundle/'_internal'/'nested').mkdir(parents=True)
         (self.bundle/(self.name+'.exe')).write_bytes(b'MZ-test-only')
@@ -29,7 +29,7 @@ class PackagingTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_windows_zip_contains_dependencies_and_excludes_personal_config(self):
-        result=pack.package_windows(self.root,'1.3.3')
+        result=pack.package_windows(self.root,'1.3.2')
         with zipfile.ZipFile(result) as archive:
             names=archive.namelist()
             self.assertIn(self.name+'/_internal/python.dll',names)
@@ -41,20 +41,20 @@ class PackagingTests(unittest.TestCase):
     def test_windows_zip_rejects_private_files_in_dependencies(self):
         (self.bundle/'_internal'/'config.json').write_text('private')
         with self.assertRaises(AssertionError):
-            pack.package_windows(self.root,'1.3.3')
+            pack.package_windows(self.root,'1.3.2')
 
     def test_source_zip_has_crlf_scripts_and_rejects_tracked_config(self):
         (self.root/'gateway.py').write_text('print("source")')
         (self.root/'run.bat').write_bytes(b'@echo off\npython gateway.py\n')
         with mock.patch.object(pack.subprocess,'check_output',return_value=b'gateway.py\0run.bat\0'):
-            result=pack.package_source(self.root,'1.3.3')
+            result=pack.package_source(self.root,'1.3.2')
         with zipfile.ZipFile(result) as archive:
             script=archive.read(self.name+'-Source/run.bat')
             self.assertEqual(script,b'@echo off\r\npython gateway.py\r\n')
             self.assertIn(self.name+'-Source/源码运行说明.txt',archive.namelist())
         with mock.patch.object(pack.subprocess,'check_output',return_value=b'config.json\0'):
             with self.assertRaises(AssertionError):
-                pack.package_source(self.root,'1.3.3')
+                pack.package_source(self.root,'1.3.2')
 
 
 if __name__=='__main__':

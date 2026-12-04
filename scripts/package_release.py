@@ -21,7 +21,7 @@ def package_windows(root,version):
     assert binary.is_file() and (bundle/'_internal').is_dir(), 'Build a complete --onedir bundle first'
     files=[binary]+[p for p in sorted((bundle/'_internal').rglob('*')) if p.is_file()]
     assert all(not private_path(p.relative_to(bundle)) for p in files), 'Unexpected private file in dependencies'
-    output=root/'dist'/f'{name}-Windows-Portable.zip'
+    output=root/'dist'/f'{name}-Windows.zip'
     with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
         for path in files:
             archive.write(path,arcname=f'{name}/{path.relative_to(bundle).as_posix()}')

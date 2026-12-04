@@ -117,7 +117,7 @@ jobs:
           body_path: RELEASE_NOTES.md
           fail_on_unmatched_files: true
           files: |
-            artifacts/FreeAIGateway-v${{ steps.version.outputs.value }}-Windows-Portable.zip
+            artifacts/FreeAIGateway-v${{ steps.version.outputs.value }}-Windows.zip
             artifacts/FreeAIGateway-v${{ steps.version.outputs.value }}-Source.zip
             artifacts/SHA256SUMS.txt
             ${{ inputs.build_macos && format('artifacts/FreeAIGateway-v{0}-macOS.zip', steps.version.outputs.value) || '' }}

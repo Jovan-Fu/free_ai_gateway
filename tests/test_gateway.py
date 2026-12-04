@@ -353,6 +353,15 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(icon_status,200)
         self.assertTrue(ico.startswith(b'\x00\x00\x01\x00'))
 
+    def test_english_windows_output_can_print_chinese(self):
+        buffer=io.BytesIO()
+        stream=io.TextIOWrapper(buffer,encoding='cp1252')
+        with mock.patch.object(g.sys,'stdout',stream), mock.patch.object(g.sys,'stderr',stream):
+            g.configure_console_output()
+            print('网关启动成功')
+            stream.flush()
+        self.assertEqual(buffer.getvalue().decode('utf-8').strip(),'网关启动成功')
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

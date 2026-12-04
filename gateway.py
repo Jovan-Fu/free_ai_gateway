@@ -50,6 +50,13 @@ def get_runtime_dirs() -> tuple:
     return data_dir, resource_dir
 
 
+def configure_console_output():
+    """Keep startup messages valid on English Windows consoles and redirected output."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 APP_VERSION = "1.3.2"
 BASE_DIR, RESOURCE_DIR = get_runtime_dirs()
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
@@ -3152,6 +3159,7 @@ def make_handler_class(state: GatewayState):
 
 
 def main():
+    configure_console_output()
     open_browser = "--no-browser" not in sys.argv
     port_override = None
     for i, arg in enumerate(sys.argv):

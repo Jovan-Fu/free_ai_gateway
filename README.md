@@ -50,7 +50,7 @@ python scripts/package_release.py --version 1.3.2 --platform Windows
 
 ## GitHub Actions 发布
 
-推送 main/master 会构建 Windows 目录版和 macOS 程序，执行自动测试与二进制启动、页面/图标、鉴权和配置重启保留检查，然后上传构件。
+推送 main/master 默认构建 Windows 目录版，执行自动测试与二进制启动、页面/图标、鉴权、配置重启保留和无自解压缓存检查，然后上传构件。macOS 构建可在手动运行 workflow 时勾选 `build_macos`，Windows 的常规发布不等待 macOS 运行器排队。
 
 以下任一方式在全部检查通过后创建 Release：推送与 `APP_VERSION` 一致的版本标签；手动运行 workflow 并选择 `publish`；或版本提交信息含 `[release]`。现有正式版本不会被覆盖，发布新内容需先递增版本号。
 

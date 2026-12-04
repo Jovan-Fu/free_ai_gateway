@@ -10,6 +10,10 @@ on:
         description: Publish a new version after all checks pass
         type: boolean
         default: false
+      build_macos:
+        description: Also build macOS (optional; may wait for a macOS runner)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,13 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            platform: Windows
-            python: '3.14'
-          - os: macos-latest
-            platform: macOS
-            python: '3.12'
+        include: ${{ fromJSON(inputs.build_macos && '[{"os":"windows-latest","platform":"Windows","python":"3.14"},{"os":"macos-latest","platform":"macOS","python":"3.12"}]' || '[{"os":"windows-latest","platform":"Windows","python":"3.14"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -99,7 +97,7 @@ jobs:
         shell: bash
         run: |
           cd artifacts
-          cat SHA256SUMS-Windows.txt SHA256SUMS-macOS.txt > SHA256SUMS.txt
+          cat SHA256SUMS-*.txt > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
       - name: Reject replacing an existing public release
         env:
@@ -121,5 +119,5 @@ jobs:
           files: |
             artifacts/FreeAIGateway-v${{ steps.version.outputs.value }}-Windows-Portable.zip
             artifacts/FreeAIGateway-v${{ steps.version.outputs.value }}-Source.zip
-            artifacts/FreeAIGateway-v${{ steps.version.outputs.value }}-macOS.zip
             artifacts/SHA256SUMS.txt
+            ${{ inputs.build_macos && format('artifacts/FreeAIGateway-v{0}-macOS.zip', steps.version.outputs.value) || '' }}

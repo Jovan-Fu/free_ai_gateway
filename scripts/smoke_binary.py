@@ -46,14 +46,23 @@ def main():
                 return response.status,response.read(),response.headers
         def launch():
             process=subprocess.Popen([str(exe),'--no-browser','--port',str(port)],cwd=directory,
-                                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,
                                      creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0,
                                      start_new_session=os.name!='nt')
             try:
                 deadline=time.monotonic()+45
                 while time.monotonic()<deadline:
                     if process.poll() is not None:
-                        raise RuntimeError('Binary exited before readiness')
+                        diagnostic=process.stderr.read().decode('utf-8',errors='replace')
+                        config_path=directory/'config.json'
+                        if config_path.exists():
+                            generated=json.loads(config_path.read_text(encoding='utf-8'))
+                            secret_values=[generated.get('admin_token',''),generated.get('gateway_api_key','')]
+                            secret_values += [x.get('api_key','') for x in generated.get('channels',[])]
+                            for value in secret_values:
+                                if value:
+                                    diagnostic=diagnostic.replace(value,'[REDACTED]')
+                        raise RuntimeError('Binary exited before readiness: '+diagnostic[-4000:])
                     try:
                         _,body,_=read('/health')
                         assert json.loads(body)['version']==args.version

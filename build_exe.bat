@@ -4,7 +4,7 @@ chcp 65001 >nul
 cd /d "%~dp0"
 
 echo ============================================================
-echo   Free AI Gateway - 本地一键打包 Windows 单文件 EXE
+echo   Free AI Gateway - 本地一键打包 Windows 目录版（不自解压）
 echo ============================================================
 
 python -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)" >nul 2>nul
@@ -30,8 +30,8 @@ if errorlevel 1 (
     )
 )
 
-echo [2/3] 正在打包单文件 FreeAIGateway-v%APP_VER%.exe（自动内嵌 admin_ui.html 与 app.ico 图标）...
-python -m PyInstaller --noconfirm --clean --onefile --console ^
+echo [2/3] 正在打包目录版 FreeAIGateway-v%APP_VER%.exe（自动内嵌 admin_ui.html 与 app.ico 图标）...
+python -m PyInstaller --noconfirm --clean --onedir --noupx --console ^
     --icon "app.ico" ^
     --add-data "admin_ui.html;." ^
     --name "FreeAIGateway-v%APP_VER%" ^
@@ -44,9 +44,9 @@ if errorlevel 1 (
 )
 
 echo [3/3] 打包完成！
-echo 输出文件: %~dp0dist\FreeAIGateway-v%APP_VER%.exe
+echo 输出文件: %~dp0dist\FreeAIGateway-v%APP_VER%\FreeAIGateway-v%APP_VER%.exe
 echo.
-echo 提示：将 dist\FreeAIGateway-v%APP_VER%.exe 拷到任意 Windows 电脑即可直接双击运行，
+echo 提示：将 dist\FreeAIGateway-v%APP_VER%\FreeAIGateway-v%APP_VER%.exe 所在的整个文件夹拷到 Windows 电脑，保留 _internal 后双击运行，
 echo       配置文件 config.json 会自动保存在 .exe 同级目录，重启不丢失。
 pause
 exit /b 0

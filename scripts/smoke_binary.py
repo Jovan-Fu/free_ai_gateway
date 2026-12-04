@@ -31,12 +31,21 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('binary',type=pathlib.Path)
     parser.add_argument('--version',required=True)
+    parser.add_argument('--expect-onedir',action='store_true')
     args=parser.parse_args()
     client=urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with tempfile.TemporaryDirectory(prefix='gateway-binary-smoke-',ignore_cleanup_errors=True) as directory:
         directory=pathlib.Path(directory)
         exe=directory/args.binary.name
         shutil.copy2(args.binary,exe)
+        dependencies=args.binary.parent/'_internal'
+        if args.expect_onedir:
+            assert dependencies.is_dir(), 'Directory bundle must include _internal'
+        if dependencies.is_dir():
+            shutil.copytree(dependencies,directory/'_internal')
+        cache=directory/'runtime-cache'
+        cache.mkdir()
+        child_env=dict(os.environ,TEMP=str(cache),TMP=str(cache),TMPDIR=str(cache))
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0))
             port=sock.getsockname()[1]
@@ -46,6 +55,7 @@ def main():
                 return response.status,response.read(),response.headers
         def launch():
             process=subprocess.Popen([str(exe),'--no-browser','--port',str(port)],cwd=directory,
+                                     env=child_env,
                                      stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,
                                      creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0,
                                      start_new_session=os.name!='nt')
@@ -66,6 +76,8 @@ def main():
                     try:
                         _,body,_=read('/health')
                         assert json.loads(body)['version']==args.version
+                        if args.expect_onedir:
+                            assert not list(cache.glob('_MEI*')), 'Bundle must not self-extract to TEMP'
                         return process
                     except (urllib.error.URLError,TimeoutError,ConnectionError):
                         time.sleep(.2)
@@ -101,7 +113,8 @@ def main():
             assert restored['channels'][0]['api_key']=='synthetic-persistence-check-only'
         finally:
             stop(process)
-    print('PASS: binary startup, embedded page/icons, authentication, sidecar config and restart persistence')
+    print('PASS: startup, page/icons, authentication, restart persistence' +
+          (', directory dependencies and no _MEI cache extraction' if args.expect_onedir else ''))
 
 
 if __name__=='__main__':

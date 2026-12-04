@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-Free AI Gateway v1.3.2 - 极简透明本地多免费 Key 轮询与故障转移网关
+Free AI Gateway v1.3.3 - 极简透明本地多免费 Key 轮询与故障转移网关
 特点：
-- 100% Python 官方标准库，零第三方依赖，源码透明可审，支持 PyInstaller 单文件 EXE 打包
+- 100% Python 官方标准库，零第三方依赖，源码透明可审，支持 PyInstaller 目录版打包
 - 仅监听本机 127.0.0.1，防公网暴露、防 SSRF、防 DNS Rebinding、防 CSRF、密钥自动脱敏
 - 统一 OpenAI 兼容接口 (/v1/chat/completions, /v1/models)，支持流式与非流式
 - 多渠道优先级 + 同级轮询 + 429/403/401/404/5xx 自动冷却与单次请求内无缝切换
@@ -39,7 +39,7 @@ def get_runtime_dirs() -> tuple:
     """
     区分持久化配置目录与只读内置资源目录，兼容源码运行与 PyInstaller 单文件 EXE：
     - data_dir: 存放 config.json 与 usage_stats.json（打包为 .exe 时位于 .exe 同级目录，重启不丢失）
-    - resource_dir: 读取内置 admin_ui.html（--onefile 模式位于 sys._MEIPASS）
+    - resource_dir: 读取内置 admin_ui.html（目录版为 _internal，单文件版为临时资源目录）
     """
     if getattr(sys, "frozen", False):
         data_dir = os.path.dirname(os.path.abspath(sys.executable))
@@ -57,7 +57,7 @@ def configure_console_output():
             stream.reconfigure(encoding="utf-8", errors="replace")
 
 
-APP_VERSION = "1.3.2"
+APP_VERSION = "1.3.3"
 BASE_DIR, RESOURCE_DIR = get_runtime_dirs()
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 USAGE_PATH = os.path.join(BASE_DIR, "usage_stats.json")

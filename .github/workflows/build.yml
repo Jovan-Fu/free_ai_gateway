@@ -22,8 +22,10 @@ jobs:
         include:
           - os: windows-latest
             platform: Windows
+            python: '3.14'
           - os: macos-latest
             platform: macOS
+            python: '3.12'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -32,7 +34,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python }}
       - name: Read version
         id: version
         shell: bash
@@ -41,15 +43,15 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Install pinned build dependencies
         run: python -m pip install -r requirements-build.txt
-      - name: Build Windows EXE
+      - name: Build Windows directory bundle without self-extraction
         if: runner.os == 'Windows'
-        run: python -m PyInstaller --noconfirm --clean --onefile --console --icon app.ico --add-data "admin_ui.html;." --name FreeAIGateway-v${{ steps.version.outputs.value }} gateway.py
+        run: python -m PyInstaller --noconfirm --clean --onedir --noupx --console --icon app.ico --add-data "admin_ui.html;." --name FreeAIGateway-v${{ steps.version.outputs.value }} gateway.py
       - name: Build macOS binary
         if: runner.os == 'macOS'
         run: python -m PyInstaller --noconfirm --clean --onefile --console --add-data "admin_ui.html:." --name FreeAIGateway-v${{ steps.version.outputs.value }} gateway.py
       - name: Verify Windows binary and configuration persistence
         if: runner.os == 'Windows'
-        run: python scripts/smoke_binary.py dist/FreeAIGateway-v${{ steps.version.outputs.value }}.exe --version ${{ steps.version.outputs.value }}
+        run: python scripts/smoke_binary.py dist/FreeAIGateway-v${{ steps.version.outputs.value }}/FreeAIGateway-v${{ steps.version.outputs.value }}.exe --version ${{ steps.version.outputs.value }} --expect-onedir
       - name: Verify macOS binary and configuration persistence
         if: runner.os == 'macOS'
         run: python scripts/smoke_binary.py dist/FreeAIGateway-v${{ steps.version.outputs.value }} --version ${{ steps.version.outputs.value }}
@@ -61,8 +63,8 @@ jobs:
           name: FreeAIGateway-${{ matrix.platform }}
           if-no-files-found: error
           path: |
-            dist/FreeAIGateway-v*.exe
-            dist/FreeAIGateway-v*-${{ matrix.platform }}.zip
+            dist/FreeAIGateway-v*-${{ matrix.platform }}*.zip
+            dist/FreeAIGateway-v*-Source.zip
             dist/SHA256SUMS-${{ matrix.platform }}.txt
 
   publish-release:
@@ -117,7 +119,7 @@ jobs:
           body_path: RELEASE_NOTES.md
           fail_on_unmatched_files: true
           files: |
-            artifacts/FreeAIGateway-v${{ steps.version.outputs.value }}.exe
-            artifacts/FreeAIGateway-v${{ steps.version.outputs.value }}-Windows.zip
+            artifacts/FreeAIGateway-v${{ steps.version.outputs.value }}-Windows-Portable.zip
+            artifacts/FreeAIGateway-v${{ steps.version.outputs.value }}-Source.zip
             artifacts/FreeAIGateway-v${{ steps.version.outputs.value }}-macOS.zip
             artifacts/SHA256SUMS.txt

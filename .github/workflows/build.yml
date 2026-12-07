@@ -27,36 +27,57 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ matrix.python }}
       - name: Read version
         id: version
         shell: bash
-        run: echo "value=$(python -c 'import gateway; print(gateway.APP_VERSION)')" >> "$GITHUB_OUTPUT"
+        run: |
+          VERSION=$(python -c 'import gateway; print(gateway.APP_VERSION)')
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid APP_VERSION format: $VERSION"; exit 1
+          fi
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Run security and behavior tests
         run: python -m unittest discover -s tests -v
       - name: Install pinned build dependencies
         run: python -m pip install -r requirements-build.txt
-      - name: Build Windows directory bundle without self-extraction
+      - name: Build Windows desktop directory bundle without self-extraction
         if: runner.os == 'Windows'
-        run: python -m PyInstaller --noconfirm --clean --onedir --noupx --console --icon app.ico --add-data "admin_ui.html;." --name FreeAIGateway-v${{ steps.version.outputs.value }} gateway.py
+        env:
+          APP_VERSION: ${{ steps.version.outputs.value }}
+        shell: pwsh
+        run: python -m PyInstaller --noconfirm --clean --onedir --noupx --windowed --icon app.ico --add-data "admin_ui.html;." --add-data "app.ico;." --hidden-import clr --hidden-import pythonnet --collect-all webview --collect-all pythonnet --name "FreeAIGateway-v$env:APP_VERSION" desktop_app.py
       - name: Build macOS binary
         if: runner.os == 'macOS'
-        run: python -m PyInstaller --noconfirm --clean --onefile --console --add-data "admin_ui.html:." --name FreeAIGateway-v${{ steps.version.outputs.value }} gateway.py
+        env:
+          APP_VERSION: ${{ steps.version.outputs.value }}
+        shell: bash
+        run: python -m PyInstaller --noconfirm --clean --onefile --console --add-data "admin_ui.html:." --name "FreeAIGateway-v${APP_VERSION}" gateway.py
       - name: Verify Windows binary and configuration persistence
         if: runner.os == 'Windows'
-        run: python scripts/smoke_binary.py dist/FreeAIGateway-v${{ steps.version.outputs.value }}/FreeAIGateway-v${{ steps.version.outputs.value }}.exe --version ${{ steps.version.outputs.value }} --expect-onedir
+        env:
+          APP_VERSION: ${{ steps.version.outputs.value }}
+        shell: pwsh
+        run: python scripts/smoke_binary.py "dist/FreeAIGateway-v$env:APP_VERSION/FreeAIGateway-v$env:APP_VERSION.exe" --version "$env:APP_VERSION" --expect-onedir
       - name: Verify macOS binary and configuration persistence
         if: runner.os == 'macOS'
-        run: python scripts/smoke_binary.py dist/FreeAIGateway-v${{ steps.version.outputs.value }} --version ${{ steps.version.outputs.value }}
+        env:
+          APP_VERSION: ${{ steps.version.outputs.value }}
+        shell: bash
+        run: python scripts/smoke_binary.py "dist/FreeAIGateway-v${APP_VERSION}" --version "${APP_VERSION}"
       - name: Package public files and checksums
-        run: python scripts/package_release.py --version ${{ steps.version.outputs.value }} --platform ${{ matrix.platform }}
+        env:
+          APP_VERSION: ${{ steps.version.outputs.value }}
+          TARGET_PLATFORM: ${{ matrix.platform }}
+        shell: bash
+        run: python scripts/package_release.py --version "${APP_VERSION}" --platform "${TARGET_PLATFORM}"
       - name: Upload tested binaries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: FreeAIGateway-${{ matrix.platform }}
           if-no-files-found: error
@@ -72,10 +93,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
       - name: Read release version
@@ -83,12 +104,15 @@ jobs:
         shell: bash
         run: |
           VERSION=$(python -c 'import gateway; print(gateway.APP_VERSION)')
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid APP_VERSION format: $VERSION"; exit 1
+          fi
           echo "value=$VERSION" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
             echo 'Tag does not match APP_VERSION'; exit 1
           fi
       - name: Download verified artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: FreeAIGateway-*
           merge-multiple: true
@@ -108,16 +132,29 @@ jobs:
           if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo 'Version already published; increment APP_VERSION before releasing.'; exit 1
           fi
-      - name: Publish release and create version tag
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.version.outputs.value }}
-          target_commitish: ${{ github.sha }}
-          name: Free AI Gateway v${{ steps.version.outputs.value }}
-          body_path: RELEASE_NOTES.md
-          fail_on_unmatched_files: true
-          files: |
-            artifacts/FreeAIGateway-v${{ steps.version.outputs.value }}-Windows.zip
-            artifacts/FreeAIGateway-v${{ steps.version.outputs.value }}-Source.zip
-            artifacts/SHA256SUMS.txt
-            ${{ inputs.build_macos && format('artifacts/FreeAIGateway-v{0}-macOS.zip', steps.version.outputs.value) || '' }}
+      - name: Publish release and create version tag via GitHub CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.value }}
+          TARGET_SHA: ${{ github.sha }}
+          BUILD_MACOS: ${{ inputs.build_macos }}
+        shell: bash
+        run: |
+          FILES=(
+            "artifacts/FreeAIGateway-v${VERSION}-Windows.zip"
+            "artifacts/FreeAIGateway-v${VERSION}-Source.zip"
+            "artifacts/SHA256SUMS.txt"
+          )
+          if [[ "${BUILD_MACOS}" == "true" ]]; then
+            FILES+=("artifacts/FreeAIGateway-v${VERSION}-macOS.zip")
+          fi
+          for f in "${FILES[@]}"; do
+            if [[ ! -f "$f" ]]; then
+              echo "Missing expected release artifact: $f"; exit 1
+            fi
+          done
+          gh release create "v${VERSION}" "${FILES[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "${TARGET_SHA}" \
+            --title "Free AI Gateway v${VERSION}" \
+            --notes-file RELEASE_NOTES.md

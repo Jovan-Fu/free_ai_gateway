@@ -11,7 +11,6 @@ Free AI Gateway Desktop App - 原生桌面窗口 + 系统托盘常驻启动器
 """
 
 import ctypes
-from ctypes import wintypes
 import os
 import shutil
 import subprocess
@@ -139,6 +138,8 @@ def open_standalone_fallback_window(url: str):
 # 单实例互斥锁 / 剪贴板 / 弹窗 / 系统托盘图标与右键菜单
 # ==============================================================================
 if os.name == "nt":
+    from ctypes import wintypes
+
     user32 = ctypes.windll.user32
     kernel32 = ctypes.windll.kernel32
     shell32 = ctypes.windll.shell32
@@ -441,7 +442,7 @@ class Win32TrayIcon:
         self._own_icon = False
         return user32.LoadIconW(None, ctypes.c_void_p(IDI_APPLICATION))
 
-    def _make_nid(self, flags: int, tip: str = "", info_title: str = "", info_text: str = "") -> NOTIFYICONDATAW:
+    def _make_nid(self, flags: int, tip: str = "", info_title: str = "", info_text: str = "") -> "NOTIFYICONDATAW":
         nid = NOTIFYICONDATAW()
         nid.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
         nid.hWnd = self._hwnd

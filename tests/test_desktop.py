@@ -76,6 +76,21 @@ class DesktopAppTests(unittest.TestCase):
             ctrl.window.destroy.assert_called_once()
             fake_server.shutdown.assert_called_once()
 
+    def test_import_succeeds_on_non_windows_without_wintypes(self):
+        real_import = __import__
+        def block_wintypes(name, globals=None, locals=None, fromlist=(), level=0):
+            if name == "ctypes.wintypes" or (name == "ctypes" and "wintypes" in (fromlist or ())):
+                raise ValueError("_type_ 'v' not supported")
+            return real_import(name, globals, locals, fromlist, level)
+
+        posix_spec = importlib.util.spec_from_file_location("tested_desktop_app_posix", ROOT / "desktop_app.py")
+        posix_mod = importlib.util.module_from_spec(posix_spec)
+        with mock.patch.object(os, "name", "posix"), mock.patch("builtins.__import__", side_effect=block_wintypes):
+            posix_spec.loader.exec_module(posix_mod)
+            self.assertEqual(posix_mod._parse_cli_args(["--headless"]), (True, False, None))
+            self.assertTrue(posix_mod.SingleInstanceLock(19999).acquire_or_wakeup())
+            self.assertFalse(posix_mod.win32_copy_clipboard("test"))
+
     @unittest.skipUnless(os.name == "nt", "Windows-only Win32 tray and mutex checks")
     def test_win32_single_instance_mutex_and_structs(self):
         self.assertGreater(ctypes.sizeof(d.NOTIFYICONDATAW), 400)

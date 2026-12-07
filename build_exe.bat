@@ -4,13 +4,13 @@ chcp 65001 >nul
 cd /d "%~dp0"
 
 echo ============================================================
-echo   Free AI Gateway - 本地一键打包 Windows 目录版（不自解压）
+echo   Free AI Gateway - 本地一键打包 Windows 桌面软件版（无黑框 + 托盘）
 echo ============================================================
 
 python -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)" >nul 2>nul
 if errorlevel 1 (
     echo [错误] 本地打包 EXE 需要先安装 Python 3.9+（官网: https://www.python.org/）。
-    echo [提示] 也可以直接将本仓库推送到 GitHub，由 GitHub Actions 自动云端打包 EXE。
+    echo [提示] 也可以直接将本仓库推送到 GitHub，由 GitHub Actions 自动云端打包。
     pause
     exit /b 1
 )
@@ -18,24 +18,40 @@ if errorlevel 1 (
 for /f "delims=" %%V in ('python -c "import gateway; print(gateway.APP_VERSION)"') do set "APP_VER=%%V"
 if not defined APP_VER exit /b 1
 
-echo [1/3] 检查 PyInstaller...
-python -m PyInstaller --version >nul 2>nul
-if errorlevel 1 (
-    echo [提示] 未检测到 PyInstaller，正在通过官方 pip 安装...
-    python -m pip install -r requirements-build.txt
+echo [1/3] 准备干净隔离构建环境 (.build_venv) 并检查锁定构建依赖...
+set "VENV_DIR=%~dp0.build_venv"
+set "VENV_PY=%VENV_DIR%\Scripts\python.exe"
+if not exist "%VENV_PY%" (
+    echo [提示] 正在创建独立构建虚拟环境 .build_venv（避免带入全局多余第三方包）...
+    python -m venv "%VENV_DIR%"
     if errorlevel 1 (
-        echo [错误] 安装 PyInstaller 失败，请检查网络或代理后重试。
+        echo [错误] 创建构建虚拟环境失败。
+        pause
+        exit /b 1
+    )
+)
+"%VENV_PY%" -c "import PyInstaller, webview, pythonnet" >nul 2>nul
+if errorlevel 1 (
+    echo [提示] 正在向隔离环境安装锁定构建依赖 (requirements-build.txt)...
+    "%VENV_PY%" -m pip install -r requirements-build.txt
+    if errorlevel 1 (
+        echo [错误] 安装构建依赖失败，请检查网络或代理后重试。
         pause
         exit /b 1
     )
 )
 
-echo [2/3] 正在打包目录版 FreeAIGateway-v%APP_VER%.exe（自动内嵌 admin_ui.html 与 app.ico 图标）...
-python -m PyInstaller --noconfirm --clean --onedir --noupx --console ^
+echo [2/3] 正在打包 Windows 桌面目录版 FreeAIGateway-v%APP_VER%（无黑框 + 内嵌窗口 + 系统托盘）...
+"%VENV_PY%" -m PyInstaller --noconfirm --clean --onedir --noupx --windowed ^
     --icon "app.ico" ^
     --add-data "admin_ui.html;." ^
+    --add-data "app.ico;." ^
+    --hidden-import "clr" ^
+    --hidden-import "pythonnet" ^
+    --collect-all "webview" ^
+    --collect-all "pythonnet" ^
     --name "FreeAIGateway-v%APP_VER%" ^
-    gateway.py
+    desktop_app.py
 
 if errorlevel 1 (
     echo [错误] 打包失败，请查看上方报错信息。
@@ -44,9 +60,16 @@ if errorlevel 1 (
 )
 
 echo [3/3] 打包完成！
-echo 输出文件: %~dp0dist\FreeAIGateway-v%APP_VER%\FreeAIGateway-v%APP_VER%.exe
+echo 输出目录: %~dp0dist\FreeAIGateway-v%APP_VER%\
+echo 启动程序: %~dp0dist\FreeAIGateway-v%APP_VER%\FreeAIGateway-v%APP_VER%.exe
+if exist "%~dp0dist\FreeAIGateway-v%APP_VER%\config.json" (
+    echo [安全警告] 检测到输出目录中存在个人 config.json！分发给他人前请务必移除，避免泄露 API Key。
+)
+if exist "%~dp0dist\FreeAIGateway-v%APP_VER%\usage_stats.json" (
+    echo [安全警告] 检测到输出目录中存在个人 usage_stats.json！分发前请移除。
+)
 echo.
-echo 提示：将 dist\FreeAIGateway-v%APP_VER%\FreeAIGateway-v%APP_VER%.exe 所在的整个文件夹拷到 Windows 电脑，保留 _internal 后双击运行，
-echo       配置文件 config.json 会自动保存在 .exe 同级目录，重启不丢失。
+echo 提示：分发时请优先使用 scripts\package_release.py 生成不含个人配置的干净发布压缩包，
+echo       手动拷贝时务必保留 _internal 目录，且严禁连带复制 config.json 或 usage_stats.json。
 pause
 exit /b 0

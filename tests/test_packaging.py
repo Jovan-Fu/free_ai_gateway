@@ -55,6 +55,10 @@ class PackagingTests(unittest.TestCase):
         with mock.patch.object(pack.subprocess,'check_output',return_value=b'config.json\0'):
             with self.assertRaises(AssertionError):
                 pack.package_source(self.root,'1.3.2')
+        for secret_file in ('.env', '.env.local', 'free_ai_gateway_backup_WITH_KEYS_20261207.json', 'Config.JSON', 'server.pem', 'usage_stats.json.tmp'):
+            with mock.patch.object(pack.subprocess,'check_output',return_value=(secret_file+'\0').encode('utf-8')):
+                with self.assertRaises(AssertionError, msg=f'Expected rejection for {secret_file}'):
+                    pack.package_source(self.root,'1.3.2')
 
 
 if __name__=='__main__':

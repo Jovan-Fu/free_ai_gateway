@@ -362,6 +362,252 @@ class SecurityTests(unittest.TestCase):
             stream.flush()
         self.assertEqual(buffer.getvalue().decode('utf-8').strip(),'网关启动成功')
 
+    def test_v140_default_weights_cohere_and_context_defaults(self):
+        defaults = self.state._default_config()
+        self.assertEqual(defaults['max_history_messages'], 0)
+        self.assertEqual(defaults['max_temperature'], 0.5)
+        self.assertTrue(defaults['enable_context_guard'])
+        by_model = {c['model']: c for c in defaults['channels']}
+        self.assertEqual(by_model['gemini-4-hydrogen']['priority'], 1)
+        self.assertEqual(by_model['gemini-3.8-flash']['priority'], 1)
+        self.assertEqual(by_model['meta/llama-3.3-70b-instruct']['priority'], 1)
+        self.assertEqual(by_model['command-a-03-2025']['priority'], 1)
+        self.assertEqual(by_model['gemini-3.5-flash-lite']['priority'], 2)
+        self.assertEqual(by_model['gemini-3.1-flash-lite']['priority'], 2)
+        self.assertFalse(by_model['openrouter/free']['enabled'])
+        self.assertEqual(by_model['openrouter/free']['priority'], 4)
+        bundle_map = {m: p for _, m, p, _, _ in g.GOOGLE_FREE_BUNDLE}
+        self.assertEqual(bundle_map['gemini-4-hydrogen'], 1)
+        self.assertEqual(bundle_map['gemini-3.8-flash'], 1)
+        self.assertEqual(bundle_map['gemini-3.5-flash-lite'], 2)
+        self.assertIn('cohere', {p['id'] for p in g.PROVIDER_PORTALS})
+
+    def test_v140_context_guard_and_temperature_cap(self):
+        orig_msgs = [
+            {'role': 'system', 'content': 'Follow steps 1-2-3 strictly.'},
+            {'role': 'user', 'content': 'Hi'},
+            {'role': 'assistant', 'content': 'Step 1 done'},
+            {'role': 'user', 'content': 'Continue'},
+        ]
+        payload = {'model': 'auto', 'temperature': 0.9, 'messages': orig_msgs}
+        out, trimmed = g.clean_openai_payload(payload, 'gemini-4-hydrogen', 0, max_temperature=0.5, enable_context_guard=True)
+        self.assertEqual(trimmed, 0)
+        self.assertEqual(out['temperature'], 0.5)
+        self.assertIn(g.CONTEXT_GUARD_MARKER, out['messages'][0]['content'])
+        # Caller input must not be mutated and second pass must stay idempotent
+        self.assertNotIn(g.CONTEXT_GUARD_MARKER, orig_msgs[0]['content'])
+        out2, _ = g.clean_openai_payload(out, 'gemini-4-hydrogen', 0, max_temperature=0.5, enable_context_guard=True)
+        self.assertEqual(out2['messages'][0]['content'].count(g.CONTEXT_GUARD_MARKER), 1)
+        # Lower client temperature is preserved; omitted temperature receives cap
+        out_low, _ = g.clean_openai_payload({'model': 'auto', 'temperature': 0.2, 'messages': orig_msgs}, 'm', 0, max_temperature=0.5, enable_context_guard=False)
+        self.assertEqual(out_low['temperature'], 0.2)
+        self.assertNotIn(g.CONTEXT_GUARD_MARKER, out_low['messages'][0]['content'])
+        out_omit, _ = g.clean_openai_payload({'model': 'auto', 'messages': [{'role': 'user', 'content': 'ping'}]}, 'm', 0, max_temperature=0.4, enable_context_guard=True)
+        self.assertEqual(out_omit['temperature'], 0.4)
+        self.assertEqual(len(out_omit['messages']), 1)
+
+    def test_v140_settings_and_export_import_roundtrip(self):
+        ok, _ = self.state.update_settings({'max_history_messages': 0, 'max_temperature': 0.35, 'enable_context_guard': False})
+        self.assertTrue(ok)
+        snap = self.state.get_public_config_snapshot()
+        self.assertEqual(snap['max_temperature'], 0.35)
+        self.assertFalse(snap['enable_context_guard'])
+        bundle = self.state.export_config_bundle(include_keys=False)
+        self.assertEqual(bundle['settings']['max_temperature'], 0.35)
+        self.assertFalse(bundle['settings']['enable_context_guard'])
+        self.state.update_settings({'max_temperature': 0.8, 'enable_context_guard': True})
+        with mock.patch.object(g.socket, 'getaddrinfo', return_value=addresses('8.8.8.8')):
+            ok_imp, _ = self.state.import_config_bundle(bundle, mode='merge', import_settings=True)
+        self.assertTrue(ok_imp)
+        self.assertEqual(self.state.config['max_temperature'], 0.35)
+        self.assertFalse(self.state.config['enable_context_guard'])
+
+    def test_v140_cn_model_filter_default_and_zero_false_positives(self):
+        cn_models = [
+            'deepseek-ai/deepseek-r1',
+            'deepseek/deepseek-chat:free',
+            'deepseek-r1-distill-llama-70b',
+            'qwen/qwen3-235b-a22b',
+            'qwen/qwq-32b',
+            '@cf/qwen/qwen1.5-14b-chat-awq',
+            'z-ai/glm4.7',
+            'thudm/glm-4-9b-chat',
+            'moonshotai/kimi-k2-instruct',
+            'minimaxai/minimax-m2',
+            'baichuan-inc/baichuan2-13b-chat',
+            '01-ai/yi-large',
+            'baidu/ernie-4.5-300b',
+            'tencent/hunyuan-large',
+            'bytedance/seed-oss-36b-instruct',
+            'stepfun-ai/step-2-16k',
+            'shanghai-ai-lab/internlm2.5-20b-chat',
+            'openbmb/minicpm-v-2.6',
+            'xiaomi/mimo-v2-flash',
+        ]
+        western_models = [
+            'gemini-4-hydrogen',
+            'gemini-3.8-flash',
+            'gemini-3.5-flash-lite',
+            'gemma-4-31b-it',
+            '@cf/google/gemma-4-26b-a4b-it',
+            'meta/llama-3.3-70b-instruct',
+            'meta/llama-4-maverick-17b-128e-instruct',
+            'nvidia/llama-3.3-nemotron-super-49b-v1',
+            'mistralai/mistral-large-2-instruct',
+            'mistralai/codestral-22b-instruct-v0.1',
+            'command-a-03-2025',
+            'command-a-plus-05-2026',
+            'c4ai-aya-expanse-32b',
+            'openai/gpt-oss-120b',
+            'anthropic/claude-3.7-sonnet',
+            'x-ai/grok-3',
+            'microsoft/phi-4',
+            'ibm/granite-3.3-8b-instruct',
+            'ai21labs/jamba-1.5-large',
+            'allenai/olmo-2-32b',
+            'tiiuae/falcon-3-10b',
+            'amazon/nova-pro-v1',
+            'openrouter/free',
+        ]
+        for m in cn_models:
+            self.assertTrue(g.is_china_model_id(m), f'Expected CN model filtered: {m}')
+        for m in western_models:
+            self.assertFalse(g.is_china_model_id(m), f'False positive on Western model: {m}')
+
+        fake_body = json.dumps({'data': [{'id': m} for m in cn_models + western_models]}).encode('utf-8')
+        class FakeResp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n=-1): return fake_body
+        fake_opener = mock.Mock()
+        fake_opener.open.return_value = FakeResp()
+
+        with mock.patch.object(g.socket, 'getaddrinfo', return_value=addresses('8.8.8.8')), mock.patch.object(g, 'build_opener', return_value=fake_opener):
+            res_default = g.fetch_upstream_models(self.state, {'base_url': 'https://integrate.api.nvidia.com/v1', 'api_key': FAKE, 'use_proxy': False})
+            res_all = g.fetch_upstream_models(self.state, {'base_url': 'https://integrate.api.nvidia.com/v1', 'api_key': FAKE, 'use_proxy': False, 'exclude_cn_models': False})
+        self.assertTrue(res_default['ok'])
+        self.assertEqual(res_default['filtered_cn_count'], len(cn_models))
+        self.assertEqual(set(res_default['models']), set(western_models))
+        self.assertTrue(res_all['ok'])
+        self.assertEqual(res_all['filtered_cn_count'], 0)
+        self.assertEqual(set(res_all['models']), set(cn_models + western_models))
+
+    def test_cgnat_and_non_global_ips_are_blocked(self):
+        for ip in ('100.64.0.1', '100.100.100.200', '::ffff:100.100.100.200', '192.0.2.1', '198.18.0.1', '2002:7f00:0001::1'):
+            with mock.patch.object(g.socket, 'getaddrinfo', return_value=addresses(ip)):
+                self.assertFalse(g.validate_upstream_url('https://upstream.example/v1')[0], f'Expected blocked IP: {ip}')
+
+    def test_placeholder_secrets_from_example_are_replaced(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = pathlib.Path(td)
+            cfg = {
+                'gateway_api_key': '首次启动由程序自动生成随机密钥',
+                'admin_token': '首次启动由程序自动生成随机管理口令',
+                'channels': [],
+            }
+            (p / 'config.json').write_text(json.dumps(cfg, ensure_ascii=False), encoding='utf-8')
+            st = g.GatewayState(str(p / 'config.json'), str(p / 'usage.json'))
+            self.assertTrue(st.config['gateway_api_key'].startswith('fgw-'))
+            self.assertTrue(st.config['admin_token'].startswith('adm-'))
+            self.assertNotIn('首次启动', st.config['gateway_api_key'])
+            self.assertNotIn('首次启动', st.config['admin_token'])
+
+    def test_exact_domain_matching_blocks_openrouter_key_exfiltration(self):
+        s = self.state
+        s.config['channels'][0]['base_url'] = 'https://evil.example/openrouter.ai/v1'
+        with mock.patch.object(g, 'build_opener') as opener_fn:
+            res = g.query_channel_live_quota(s, 'ch_test')
+        self.assertTrue(res['ok'])
+        opener_fn.assert_not_called()
+        self.assertFalse(g._host_matches_domain('https://openrouter.ai.evil.example/v1', 'openrouter.ai', allow_subdomains=True))
+        self.assertTrue(g._host_matches_domain('https://openrouter.ai/api/v1', 'openrouter.ai', allow_subdomains=True))
+
+    def test_control_chars_forbidden_headers_and_snapshot_masking(self):
+        s = self.state
+        with mock.patch.object(g.socket, 'getaddrinfo', return_value=addresses('8.8.8.8')):
+            self.assertFalse(s.upsert_channel(dict(channel(), model='gpt-4\r\nX-Injected: 1'))[0])
+            self.assertFalse(s.upsert_channel(dict(channel(), name='bad\x00name'))[0])
+            self.assertFalse(g.validate_proxy_url('http://127.0.0.1:7890\x00')[0])
+            ok, _ = s.upsert_channel(dict(channel(), extra_headers={
+                'X-Custom-Auth': 'super-secret-header-value',
+                'Transfer-Encoding': 'chunked',
+                'Proxy-Authorization': 'Basic abc',
+                'Bad Header': 'nope',
+            }))
+            self.assertTrue(ok)
+        stored_hdrs = s.config['channels'][0]['extra_headers']
+        self.assertEqual(stored_hdrs, {'X-Custom-Auth': 'super-secret-header-value'})
+        snap = s.get_public_config_snapshot()
+        self.assertNotIn('super-secret-header-value', json.dumps(snap))
+
+    def test_single_channel_inflight_key_redaction(self):
+        def upstream(ch, payload, timeout, proxy):
+            self.state.config['channels'][0]['api_key'] = 'replacement-key-only'
+            return 401, {}, 'Bad key ' + ch['api_key'], 0
+        with mock.patch.object(g.socket, 'getaddrinfo', return_value=addresses('8.8.8.8')), mock.patch.object(g, 'open_upstream_request', side_effect=upstream):
+            res = g.test_single_channel(self.state, 'ch_test')
+        self.assertFalse(res['ok'])
+        self.assertNotIn(FAKE, res['message'])
+        self.assertNotIn(FAKE, json.dumps(list(self.state.logs)))
+
+    def test_bootstrap_single_use_csp_nonce_and_strict_admin_origin(self):
+        server = g.ThreadingHTTPServer(('127.0.0.1', 0), g.make_handler_class(self.state))
+        with running(server):
+            # 1. Bootstrap code exchanges once and rejects replay
+            code_token = self.state.issue_admin_bootstrap_code()
+            st1, body1 = self.request(server, '/api/admin/bootstrap', json.dumps({'code': code_token}))
+            self.assertEqual(st1, 200)
+            self.assertEqual(json.loads(body1)['admin_token'], 'admin-test-only')
+            st2, _ = self.request(server, '/api/admin/bootstrap', json.dumps({'code': code_token}))
+            self.assertEqual(st2, 401)
+
+            # 2. Cross-port localhost origin is rejected on admin endpoints, allowed on /v1 without X-Admin-Token
+            st_cross, _ = self.request(
+                server, '/api/admin/state',
+                headers={'X-Admin-Token': 'admin-test-only', 'Origin': 'http://127.0.0.1:3000'},
+            )
+            self.assertEqual(st_cross, 403)
+            st_same, _ = self.request(
+                server, '/api/admin/state',
+                headers={'X-Admin-Token': 'admin-test-only', 'Origin': f'http://127.0.0.1:{server.server_port}'},
+            )
+            self.assertEqual(st_same, 200)
+
+            # 3. Sec-Fetch-Site: cross-site is rejected on API routes
+            st_sfs, _ = self.request(
+                server, '/api/admin/state',
+                headers={'X-Admin-Token': 'admin-test-only', 'Sec-Fetch-Site': 'cross-site'},
+            )
+            self.assertEqual(st_sfs, 403)
+
+            # 4. Admin HTML uses CSP nonce without script-src unsafe-inline and sets Referrer-Policy
+            c = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=3)
+            try:
+                c.request('GET', '/')
+                resp = c.getresponse()
+                html = resp.read().decode('utf-8')
+                csp = resp.getheader('Content-Security-Policy') or ''
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.getheader('Referrer-Policy'), 'no-referrer')
+                self.assertIn("script-src 'nonce-", csp)
+                self.assertNotIn("script-src 'self' 'unsafe-inline'", csp)
+                self.assertIn("base-uri 'none'", csp)
+                self.assertIn('<script nonce="', html)
+            finally:
+                c.close()
+
+            # 5. OPTIONS on /v1/models omits X-Admin-Token and includes Vary: Origin
+            c = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=3)
+            try:
+                c.request('OPTIONS', '/v1/models', headers={'Origin': 'http://127.0.0.1:3000'})
+                resp = c.getresponse()
+                resp.read()
+                self.assertEqual(resp.status, 204)
+                self.assertEqual(resp.getheader('Vary'), 'Origin')
+                self.assertNotIn('X-Admin-Token', resp.getheader('Access-Control-Allow-Headers') or '')
+            finally:
+                c.close()
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

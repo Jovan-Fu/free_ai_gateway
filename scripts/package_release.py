@@ -6,21 +6,33 @@ import subprocess
 import zipfile
 
 DOCUMENTS=('README.md','LICENSE','config.example.json','RELEASE_NOTES.md')
-PRIVATE_NAMES={'config.json','usage_stats.json'}
+PRIVATE_NAMES={'config.json','usage_stats.json','.env'}
+PRIVATE_SUFFIXES=('.pem','.key','.p12','.pfx')
 
 
 def private_path(path):
-    return (path.name in PRIVATE_NAMES or path.name.startswith('config.json.') or
-            any(part in ('.git','.security-backups','__pycache__') for part in path.parts))
+    name_low=path.name.lower()
+    return (
+        name_low in PRIVATE_NAMES
+        or name_low.startswith(('config.json.','usage_stats.json.','.env.'))
+        or 'with_keys' in name_low
+        or path.suffix.lower() in PRIVATE_SUFFIXES
+        or any(part in ('.git','.security-backups','__pycache__','.build_venv','.venv') for part in path.parts)
+    )
+
+
+def _require(condition, message):
+    if not condition:
+        raise AssertionError(message)
 
 
 def package_windows(root,version):
     name=f'FreeAIGateway-v{version}'
     bundle=root/'dist'/name
     binary=bundle/(name+'.exe')
-    assert binary.is_file() and (bundle/'_internal').is_dir(), 'Build a complete --onedir bundle first'
+    _require(binary.is_file() and (bundle/'_internal').is_dir(), 'Build a complete --onedir bundle first')
     files=[binary]+[p for p in sorted((bundle/'_internal').rglob('*')) if p.is_file()]
-    assert all(not private_path(p.relative_to(bundle)) for p in files), 'Unexpected private file in dependencies'
+    _require(all(not private_path(p.relative_to(bundle)) for p in files), 'Unexpected private file in dependencies')
     output=root/'dist'/f'{name}-Windows.zip'
     with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
         for path in files:
@@ -32,9 +44,11 @@ def package_windows(root,version):
 
 def package_macos(root,version):
     name=f'FreeAIGateway-v{version}'
+    binary=root/'dist'/name
+    _require(binary.is_file(), 'Build macOS binary first')
     output=root/'dist'/f'{name}-macOS.zip'
     with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
-        for path in [root/'dist'/name]+[root/document for document in DOCUMENTS]:
+        for path in [binary]+[root/document for document in DOCUMENTS]:
             archive.write(path,arcname=path.name)
     return output
 
@@ -46,9 +60,9 @@ def package_source(root,version):
     with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
         for filename in filter(None,names):
             path=pathlib.PurePosixPath(filename)
-            assert not path.is_absolute() and '..' not in path.parts
-            assert not private_path(path) and path.suffix not in ('.exe','.pyc','.bak'), 'Unexpected private/generated tracked file'
-            assert not any(part in ('dist','build','runtime') for part in path.parts)
+            _require(not path.is_absolute() and '..' not in path.parts, 'Invalid path in git index')
+            _require(not private_path(path) and path.suffix.lower() not in ('.exe','.pyc','.bak'), 'Unexpected private/generated tracked file')
+            _require(not any(part in ('dist','build','runtime','.build_venv','.venv') for part in path.parts), 'Unexpected build artifact in git index')
             data=(root/filename).read_bytes()
             if path.suffix in ('.bat','.cmd'):
                 data=data.replace(b'\r\n',b'\n').replace(b'\n',b'\r\n')

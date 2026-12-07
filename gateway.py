@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-Free AI Gateway v1.3.2 - 极简透明本地多免费 Key 轮询与故障转移网关
+Free AI Gateway v1.5.1 - 极简透明本地多免费 Key 轮询与故障转移网关
 特点：
-- 100% Python 官方标准库，零第三方依赖，源码透明可审，支持 PyInstaller 单文件 EXE 打包
+- 100% Python 官方标准库，零第三方依赖，源码透明可审，支持 PyInstaller 打包分发
 - 仅监听本机 127.0.0.1，防公网暴露、防 SSRF、防 DNS Rebinding、防 CSRF、密钥自动脱敏
 - 统一 OpenAI 兼容接口 (/v1/chat/completions, /v1/models)，支持流式与非流式
 - 多渠道优先级 + 同级轮询 + 429/403/401/404/5xx 自动冷却与单次请求内无缝切换
+- 长对话与复杂流程优化：默认完整保留上下文 + 可选防重聊/守流程强化锚点 + 温度上限钳制
 - 实时额度监控：本地持久化今日 RPD/RPM/Token 进度条 + 自动抓取上游真实 x-ratelimit 响应头 + OpenRouter 实时余额接口
-- 一键拉取各平台真实可用模型列表 (/models) + 欧美/本机合规免费平台一键注册传送门 + Cloudflare Workers AI 专属适配
+- 一键拉取各平台真实可用模型列表 (/models，默认隐藏国内模型防误选) + 欧美及加拿大合规免费平台传送门 + Cloudflare Workers AI 专属适配
 """
 
 import collections
@@ -27,6 +28,7 @@ import socketserver
 import ssl
 import struct
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -57,12 +59,16 @@ def configure_console_output():
             stream.reconfigure(encoding="utf-8", errors="replace")
 
 
-APP_VERSION = "1.3.2"
+APP_VERSION = "1.5.1"
 BASE_DIR, RESOURCE_DIR = get_runtime_dirs()
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 USAGE_PATH = os.path.join(BASE_DIR, "usage_stats.json")
 _EXT_HTML_PATH = os.path.join(BASE_DIR, "admin_ui.html")
-ADMIN_HTML_PATH = _EXT_HTML_PATH if os.path.exists(_EXT_HTML_PATH) else os.path.join(RESOURCE_DIR, "admin_ui.html")
+_RES_HTML_PATH = os.path.join(RESOURCE_DIR, "admin_ui.html")
+if getattr(sys, "frozen", False):
+    ADMIN_HTML_PATH = _RES_HTML_PATH if os.path.exists(_RES_HTML_PATH) else _EXT_HTML_PATH
+else:
+    ADMIN_HTML_PATH = _EXT_HTML_PATH if os.path.exists(_EXT_HTML_PATH) else _RES_HTML_PATH
 
 MAX_CHAT_BODY_BYTES = 10 * 1024 * 1024  # 10 MB（适配超长提示词）
 MAX_ADMIN_BODY_BYTES = 1 * 1024 * 1024  # 1 MB
@@ -214,14 +220,14 @@ def _build_favicon_assets() -> tuple:
 
 FAVICON_PNG, FAVICON_ICO = _build_favicon_assets()
 
-# 合规免费 AI 平台一键传送门（严格仅含欧美及本机开源平台，不含中国/俄罗斯/朝鲜平台）
+# 合规免费 AI 平台一键传送门（严格仅含欧美、加拿大及本机开源平台，不含中国/俄罗斯/朝鲜平台）
 PROVIDER_PORTALS = [
     {
         "id": "google_ai_studio",
         "name": "Google AI Studio (Gemini API)",
         "region": "美国 Google",
         "badge": "长提示词首选 · 最高 1,100 次/天",
-        "summary": "免绑卡、25万 TPM 超长上下文。同一个 Key 可建多条渠道：3.5/3.1 Flash Lite 各 500 次/天，4 Hydrogen / 3.8 / 3.6 / 3 / 2.5 各 20 次/天。",
+        "summary": "免绑卡、25万 TPM 超长上下文。同一个 Key 可建 7 条渠道：P1 放 4 Hydrogen / 3.8 / 3.6 / 3 Flash 正代高质量主力，P2 放 3.5/3.1 Flash Lite（各 500 次/天）兜底。",
         "key_url": "https://aistudio.google.com/apikey",
         "key_label": "去申请免费 Key",
         "quota_url": "https://aistudio.google.com/rate-limit",
@@ -230,24 +236,11 @@ PROVIDER_PORTALS = [
         "docs_label": "官方模型清单",
     },
     {
-        "id": "cloudflare",
-        "name": "Cloudflare Workers AI",
-        "region": "美国 Cloudflare",
-        "badge": "每天免费 10,000 Neurons",
-        "summary": "免绑卡、稳定抗封。需要 2 样东西：Account ID（填进网关自动拼接口）+ 带 Workers AI 权限的 API Token。",
-        "key_url": "https://dash.cloudflare.com/profile/api-tokens",
-        "key_label": "创建 API Token",
-        "quota_url": "https://dash.cloudflare.com/?to=/:account/ai/workers-ai",
-        "quota_label": "查 Account ID 与用量",
-        "docs_url": "https://developers.cloudflare.com/workers-ai/models/",
-        "docs_label": "免费模型目录",
-    },
-    {
         "id": "nvidia_nim",
         "name": "NVIDIA NIM (build.nvidia.com)",
         "region": "美国英伟达",
-        "badge": "约 40 RPM · 长上下文主力",
-        "summary": "免绑卡原型测试免费，支持 Meta Llama 3.3 70B 等 128K 长上下文模型，适合当第 2 主力分担长提示词。",
+        "badge": "约 40 RPM · 128K~1M 长上下文主力",
+        "summary": "免绑卡原型测试免费，托管在英伟达海外 GPU 集群。推荐选 meta/llama-3.3-70b-instruct 或 meta/llama-4-maverick 等欧美大模型分担长流程对话。",
         "key_url": "https://build.nvidia.com/explore/discover",
         "key_label": "注册并获取免费 Key",
         "quota_url": "https://build.nvidia.com/models",
@@ -256,17 +249,30 @@ PROVIDER_PORTALS = [
         "docs_label": "接口文档",
     },
     {
-        "id": "openrouter",
-        "name": "OpenRouter (免费模型通道)",
-        "region": "美国 OpenRouter",
-        "badge": "支持查询实时额度 · 128K 免费兜底",
-        "summary": "0 元账号 50 次/天（20 RPM）；账上存过 $10 余额（调 :free 仍 0 扣费）可解锁 1,000 次/天。支持网关直接拉取实时额度！",
-        "key_url": "https://openrouter.ai/settings/keys",
-        "key_label": "申请免费 Key",
-        "quota_url": "https://openrouter.ai/models?max_price=0",
-        "quota_label": "筛选所有 0 元免费模型",
-        "docs_url": "https://openrouter.ai/docs/api-reference/limits",
-        "docs_label": "免费限额说明",
+        "id": "cohere",
+        "name": "Cohere (Command A / A+)",
+        "region": "加拿大 Cohere",
+        "badge": "长流程强遵循 · 128K~256K 上下文",
+        "summary": "免绑卡免费 Trial Key（20 RPM / 每月 1,000 次，建议设日限 30 次）。原生 OpenAI 兼容接口，中文自然且擅长严格遵循多步骤流程与长上下文记忆。",
+        "key_url": "https://dashboard.cohere.com/api-keys",
+        "key_label": "申请免费 Trial Key",
+        "quota_url": "https://dashboard.cohere.com/billing",
+        "quota_label": "查看本月调用次数",
+        "docs_url": "https://docs.cohere.com/docs/compatibility-api",
+        "docs_label": "OpenAI 兼容文档",
+    },
+    {
+        "id": "cloudflare",
+        "name": "Cloudflare Workers AI",
+        "region": "美国 Cloudflare",
+        "badge": "每天免费 10,000 Neurons",
+        "summary": "免绑卡、稳定抗封、直连自家边缘 GPU。需要 Account ID（填进网关自动拼接口）+ 带 Workers AI 权限的 API Token，推荐优先选 Llama 3.3 70B FP8。",
+        "key_url": "https://dash.cloudflare.com/profile/api-tokens",
+        "key_label": "创建 API Token",
+        "quota_url": "https://dash.cloudflare.com/?to=/:account/ai/workers-ai",
+        "quota_label": "查 Account ID 与用量",
+        "docs_url": "https://developers.cloudflare.com/workers-ai/models/",
+        "docs_label": "免费模型目录",
     },
     {
         "id": "groq",
@@ -295,6 +301,19 @@ PROVIDER_PORTALS = [
         "docs_label": "支持模型列表",
     },
     {
+        "id": "openrouter",
+        "name": "OpenRouter (聚合转发通道 · 慎用)",
+        "region": "美国 OpenRouter",
+        "badge": "聚合转发 · 需手动配隐私与上游过滤",
+        "summary": "注意：OpenRouter 属于 API 聚合转发平台（非自建机房），openrouter/free 可能二次转发给随机第三方供应商；如需使用，请先在官网隐私设置中关闭训练收集并手动指定可信欧美模型，默认建议停用。",
+        "key_url": "https://openrouter.ai/settings/keys",
+        "key_label": "申请免费 Key",
+        "quota_url": "https://openrouter.ai/settings/privacy",
+        "quota_label": "隐私与上游过滤设置",
+        "docs_url": "https://openrouter.ai/docs/api-reference/limits",
+        "docs_label": "免费限额说明",
+    },
+    {
         "id": "ollama",
         "name": "本机 Ollama（独立显卡推荐）",
         "region": "美国开源 MIT",
@@ -309,37 +328,15 @@ PROVIDER_PORTALS = [
     },
 ]
 
-# 一键渠道预设模板（与真实配额对齐）
+# 一键渠道预设模板（按「长流程高质量主力 P1 → 高额度备用 P2 → 轻量/聚合兜底 P3~P5」分层）
 PROVIDER_PRESETS = [
-    {
-        "provider": "google_35_flash_lite",
-        "portal_id": "google_ai_studio",
-        "label": "Google AI Studio - Gemini 3.5 Flash Lite (🔥500次/天 · 250K TPM 主力)",
-        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-        "model": "gemini-3.5-flash-lite",
-        "priority": 1,
-        "daily_limit": 500,
-        "rpm_limit": 15,
-        "use_proxy": True,
-    },
-    {
-        "provider": "google_31_flash_lite",
-        "portal_id": "google_ai_studio",
-        "label": "Google AI Studio - Gemini 3.1 Flash Lite (🔥500次/天 · 250K TPM 主力)",
-        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-        "model": "gemini-3.1-flash-lite",
-        "priority": 1,
-        "daily_limit": 500,
-        "rpm_limit": 15,
-        "use_proxy": True,
-    },
     {
         "provider": "google_4_hydrogen",
         "portal_id": "google_ai_studio",
-        "label": "Google AI Studio - Gemini 4 Hydrogen (20次/天 · 效果最强)",
+        "label": "Google AI Studio - Gemini 4 Hydrogen (⭐P1 高质量守流程主力 · 20次/天)",
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "model": "gemini-4-hydrogen",
-        "priority": 2,
+        "priority": 1,
         "daily_limit": 20,
         "rpm_limit": 5,
         "use_proxy": True,
@@ -347,10 +344,10 @@ PROVIDER_PRESETS = [
     {
         "provider": "google_38_flash",
         "portal_id": "google_ai_studio",
-        "label": "Google AI Studio - Gemini 3.8 Flash (20次/天)",
+        "label": "Google AI Studio - Gemini 3.8 Flash (⭐P1 正代主力 · 20次/天)",
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "model": "gemini-3.8-flash",
-        "priority": 2,
+        "priority": 1,
         "daily_limit": 20,
         "rpm_limit": 5,
         "use_proxy": True,
@@ -358,10 +355,10 @@ PROVIDER_PRESETS = [
     {
         "provider": "google_36_flash",
         "portal_id": "google_ai_studio",
-        "label": "Google AI Studio - Gemini 3.6 Flash (20次/天)",
+        "label": "Google AI Studio - Gemini 3.6 Flash (⭐P1 正代主力 · 20次/天)",
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "model": "gemini-3.6-flash",
-        "priority": 2,
+        "priority": 1,
         "daily_limit": 20,
         "rpm_limit": 5,
         "use_proxy": True,
@@ -369,18 +366,73 @@ PROVIDER_PRESETS = [
     {
         "provider": "google_3_flash",
         "portal_id": "google_ai_studio",
-        "label": "Google AI Studio - Gemini 3 Flash (20次/天)",
+        "label": "Google AI Studio - Gemini 3 Flash (⭐P1 正代主力 · 20次/天)",
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "model": "gemini-3-flash-preview",
-        "priority": 2,
+        "priority": 1,
         "daily_limit": 20,
         "rpm_limit": 5,
         "use_proxy": True,
     },
     {
+        "provider": "nvidia_nim_llama",
+        "portal_id": "nvidia_nim",
+        "label": "NVIDIA NIM - Llama 3.3 70B (⭐P1 128K 长上下文 · ~40 RPM)",
+        "base_url": "https://integrate.api.nvidia.com/v1",
+        "model": "meta/llama-3.3-70b-instruct",
+        "priority": 1,
+        "daily_limit": 0,
+        "rpm_limit": 40,
+        "use_proxy": True,
+    },
+    {
+        "provider": "nvidia_nim_llama4_maverick",
+        "portal_id": "nvidia_nim",
+        "label": "NVIDIA NIM - Llama 4 Maverick 400B MoE (⭐P1 1M 超长上下文)",
+        "base_url": "https://integrate.api.nvidia.com/v1",
+        "model": "meta/llama-4-maverick-17b-128e-instruct",
+        "priority": 1,
+        "daily_limit": 0,
+        "rpm_limit": 40,
+        "use_proxy": True,
+    },
+    {
+        "provider": "cohere_command_a",
+        "portal_id": "cohere",
+        "label": "Cohere (加拿大) - Command A (⭐P1 长流程强遵循 · 建议日限30次)",
+        "base_url": "https://api.cohere.ai/compatibility/v1",
+        "model": "command-a-03-2025",
+        "priority": 1,
+        "daily_limit": 30,
+        "rpm_limit": 20,
+        "use_proxy": True,
+    },
+    {
+        "provider": "google_35_flash_lite",
+        "portal_id": "google_ai_studio",
+        "label": "Google AI Studio - Gemini 3.5 Flash Lite (P2 高额度备用 · 500次/天)",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "model": "gemini-3.5-flash-lite",
+        "priority": 2,
+        "daily_limit": 500,
+        "rpm_limit": 15,
+        "use_proxy": True,
+    },
+    {
+        "provider": "google_31_flash_lite",
+        "portal_id": "google_ai_studio",
+        "label": "Google AI Studio - Gemini 3.1 Flash Lite (P2 高额度备用 · 500次/天)",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "model": "gemini-3.1-flash-lite",
+        "priority": 2,
+        "daily_limit": 500,
+        "rpm_limit": 15,
+        "use_proxy": True,
+    },
+    {
         "provider": "google_25_flash_lite",
         "portal_id": "google_ai_studio",
-        "label": "Google AI Studio - Gemini 2.5 Flash Lite (20次/天)",
+        "label": "Google AI Studio - Gemini 2.5 Flash Lite (P2 备用 · 20次/天)",
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "model": "gemini-2.5-flash-lite",
         "priority": 2,
@@ -391,7 +443,7 @@ PROVIDER_PRESETS = [
     {
         "provider": "google_gemma4_31b",
         "portal_id": "google_ai_studio",
-        "label": "Google AI Studio - Gemma 4 31B (托管开源模型)",
+        "label": "Google AI Studio - Gemma 4 31B (P2 托管开源备选)",
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "model": "gemma-4-31b-it",
         "priority": 2,
@@ -400,42 +452,20 @@ PROVIDER_PRESETS = [
         "use_proxy": True,
     },
     {
-        "provider": "cloudflare_llama4_scout",
-        "portal_id": "cloudflare",
-        "label": "Cloudflare Workers AI - Llama 4 Scout 17B (最新省额度推荐)",
-        "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
-        "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
-        "priority": 3,
-        "daily_limit": 400,
-        "rpm_limit": 100,
-        "use_proxy": True,
-    },
-    {
         "provider": "cloudflare_llama70b",
         "portal_id": "cloudflare",
-        "label": "Cloudflare Workers AI - Llama 3.3 70B FP8 (长提示词强)",
+        "label": "Cloudflare Workers AI - Llama 3.3 70B FP8 (P2 长提示词备选)",
         "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
         "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-        "priority": 3,
+        "priority": 2,
         "daily_limit": 200,
         "rpm_limit": 60,
         "use_proxy": True,
     },
     {
-        "provider": "cloudflare_gemma4",
-        "portal_id": "cloudflare",
-        "label": "Cloudflare Workers AI - Gemma 4 26B (Google 开源 MoE)",
-        "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
-        "model": "@cf/google/gemma-4-26b-a4b-it",
-        "priority": 3,
-        "daily_limit": 300,
-        "rpm_limit": 80,
-        "use_proxy": True,
-    },
-    {
         "provider": "cloudflare_mistral24b",
         "portal_id": "cloudflare",
-        "label": "Cloudflare Workers AI - Mistral Small 3.1 24B (128K 长上下文)",
+        "label": "Cloudflare Workers AI - Mistral Small 3.1 24B (P3 128K 轻量备选)",
         "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
         "model": "@cf/mistralai/mistral-small-3.1-24b-instruct",
         "priority": 3,
@@ -444,9 +474,31 @@ PROVIDER_PRESETS = [
         "use_proxy": True,
     },
     {
+        "provider": "cloudflare_gemma4",
+        "portal_id": "cloudflare",
+        "label": "Cloudflare Workers AI - Gemma 4 26B (P3 Google 开源 MoE)",
+        "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+        "model": "@cf/google/gemma-4-26b-a4b-it",
+        "priority": 3,
+        "daily_limit": 300,
+        "rpm_limit": 80,
+        "use_proxy": True,
+    },
+    {
+        "provider": "cloudflare_llama4_scout",
+        "portal_id": "cloudflare",
+        "label": "Cloudflare Workers AI - Llama 4 Scout 17B (P3 轻量省额度)",
+        "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+        "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
+        "priority": 3,
+        "daily_limit": 400,
+        "rpm_limit": 100,
+        "use_proxy": True,
+    },
+    {
         "provider": "cloudflare_gpt_oss_20b",
         "portal_id": "cloudflare",
-        "label": "Cloudflare Workers AI - OpenAI GPT-OSS 20B",
+        "label": "Cloudflare Workers AI - OpenAI GPT-OSS 20B (P3 轻量备选)",
         "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
         "model": "@cf/openai/gpt-oss-20b",
         "priority": 3,
@@ -455,31 +507,9 @@ PROVIDER_PRESETS = [
         "use_proxy": True,
     },
     {
-        "provider": "nvidia_nim_llama",
-        "portal_id": "nvidia_nim",
-        "label": "NVIDIA NIM - Llama 3.3 70B (~40 RPM 长上下文)",
-        "base_url": "https://integrate.api.nvidia.com/v1",
-        "model": "meta/llama-3.3-70b-instruct",
-        "priority": 2,
-        "daily_limit": 0,
-        "rpm_limit": 40,
-        "use_proxy": True,
-    },
-    {
-        "provider": "openrouter_free",
-        "portal_id": "openrouter",
-        "label": "OpenRouter - 免费自动路由 (openrouter/free)",
-        "base_url": "https://openrouter.ai/api/v1",
-        "model": "openrouter/free",
-        "priority": 3,
-        "daily_limit": 50,
-        "rpm_limit": 20,
-        "use_proxy": True,
-    },
-    {
         "provider": "groq_llama",
         "portal_id": "groq",
-        "label": "Groq - Llama 3.3 70B (适合中短提示词 · 1000次/天)",
+        "label": "Groq - Llama 3.3 70B (P4 适合中短提示词 · 1000次/天)",
         "base_url": "https://api.groq.com/openai/v1",
         "model": "llama-3.3-70b-versatile",
         "priority": 4,
@@ -490,7 +520,7 @@ PROVIDER_PRESETS = [
     {
         "provider": "sambanova_llama",
         "portal_id": "sambanova",
-        "label": "SambaNova - Llama 3.3 70B (20次/天)",
+        "label": "SambaNova - Llama 3.3 70B (P4 备用 · 20次/天)",
         "base_url": "https://api.sambanova.ai/v1",
         "model": "Meta-Llama-3.3-70B-Instruct",
         "priority": 4,
@@ -499,9 +529,20 @@ PROVIDER_PRESETS = [
         "use_proxy": True,
     },
     {
+        "provider": "openrouter_free",
+        "portal_id": "openrouter",
+        "label": "OpenRouter - 聚合转发兜底 (P4 慎用 · 需配隐私与上游过滤)",
+        "base_url": "https://openrouter.ai/api/v1",
+        "model": "openrouter/free",
+        "priority": 4,
+        "daily_limit": 50,
+        "rpm_limit": 20,
+        "use_proxy": True,
+    },
+    {
         "provider": "ollama_local",
         "portal_id": "ollama",
-        "label": "本机 Ollama (0元无限次 · 免 Key)",
+        "label": "本机 Ollama (P5 0元无限次 · 免 Key)",
         "base_url": "http://127.0.0.1:11434/v1",
         "model": "gemma3:12b",
         "priority": 5,
@@ -512,15 +553,129 @@ PROVIDER_PRESETS = [
 ]
 
 # Google AI Studio 7 个实测免费文本模型一键导入清单（总计 1,100 次/天）
+# P1: 正代高质量守流程主力（80次/天）；P2: 高额度 Flash Lite 长文本备用（1,020次/天）
 GOOGLE_FREE_BUNDLE = [
-    ("Google - Gemini 3.5 Flash Lite", "gemini-3.5-flash-lite", 1, 500, 15),
-    ("Google - Gemini 3.1 Flash Lite", "gemini-3.1-flash-lite", 1, 500, 15),
-    ("Google - Gemini 4 Hydrogen", "gemini-4-hydrogen", 2, 20, 5),
-    ("Google - Gemini 3.8 Flash", "gemini-3.8-flash", 2, 20, 5),
-    ("Google - Gemini 3.6 Flash", "gemini-3.6-flash", 2, 20, 5),
-    ("Google - Gemini 3 Flash", "gemini-3-flash-preview", 2, 20, 5),
+    ("Google - Gemini 4 Hydrogen", "gemini-4-hydrogen", 1, 20, 5),
+    ("Google - Gemini 3.8 Flash", "gemini-3.8-flash", 1, 20, 5),
+    ("Google - Gemini 3.6 Flash", "gemini-3.6-flash", 1, 20, 5),
+    ("Google - Gemini 3 Flash", "gemini-3-flash-preview", 1, 20, 5),
+    ("Google - Gemini 3.5 Flash Lite", "gemini-3.5-flash-lite", 2, 500, 15),
+    ("Google - Gemini 3.1 Flash Lite", "gemini-3.1-flash-lite", 2, 500, 15),
     ("Google - Gemini 2.5 Flash Lite", "gemini-2.5-flash-lite", 2, 20, 10),
 ]
+
+# 拉取在线模型时默认过滤的中国大陆 AI 厂商命名空间与模型族规则（防止误选）
+CN_MODEL_VENDORS = {
+    "deepseek", "deepseek-ai",
+    "qwen", "alibaba", "alibabacloud", "aliyun", "tongyi",
+    "zhipu", "zhipuai", "z-ai", "thudm",
+    "moonshot", "moonshotai", "kimi",
+    "baichuan", "baichuan-inc",
+    "minimax", "minimaxai",
+    "01-ai", "01ai", "lingyiwanwu",
+    "stepfun", "stepfun-ai",
+    "sensetime", "internlm", "shanghai-ai-lab",
+    "baidu", "paddlepaddle",
+    "tencent", "hunyuan",
+    "bytedance", "bytedance-seed", "doubao",
+    "iflytek", "spark",
+    "openbmb", "modelbest",
+    "skywork", "kunlun", "kunluninc",
+    "inclusionai", "antgroup", "bailing",
+    "meituan", "longcat",
+    "xiaomi", "mimo",
+    "teleai", "chinatelecom", "cmcc",
+    "infly", "360", "qihoo360",
+    "netease", "youdao",
+    "huawei", "pangu",
+    "inspur", "yuan", "xverse", "aquila", "baai",
+    "kwai", "kuaishou", "kwaipilot",
+    "rednote", "xiaohongshu",
+}
+
+_CN_MODEL_LEAF_RE = re.compile(
+    r"(?:^|[-_.])("
+    r"deepseek|qwen\d*|qwq|qvq|marco-o1|"
+    r"glm-?\d|chatglm|codegeex|cogvlm|cogagent|"
+    r"kimi|moonshot|minimax|abab\d|baichuan|"
+    r"yi-(?:1\.5|34b|6b|9b|large|medium|lightning|vision|coder)|yi1\.5|"
+    r"ernie|wenxin|hunyuan|doubao|seed-(?:oss|1|2|thinking)|ui-tars|"
+    r"internlm|internvl|minicpm|step-?[123]|skywork|sparkdesk|"
+    r"longcat|mimo|bge-|kat-coder|kwaipilot|pangu|aquila|xverse|telechat"
+    r")(?:$|[-_.:/0-9])",
+    re.IGNORECASE,
+)
+
+
+def is_china_model_id(model_id: str) -> bool:
+    """判断在线拉取的模型 ID 是否属于中国大陆厂商模型（精确按命名空间与边界匹配，避免误伤欧美模型）。"""
+    raw = str(model_id or "").strip().lower()
+    if not raw:
+        return False
+    base_no_tag = raw.split(":", 1)[0]
+    parts = [p for p in base_no_tag.split("/") if p and not p.startswith("@")]
+    if not parts:
+        return False
+    # 1. 命中国内厂商命名空间（路径中除最后一段外的任意组织段，或整体单段直接匹配厂商名）
+    for seg in parts[:-1]:
+        if seg in CN_MODEL_VENDORS:
+            return True
+    leaf = parts[-1]
+    if leaf in CN_MODEL_VENDORS:
+        return True
+    # 2. 命中常见国内模型族名称边界（覆盖无厂商前缀或跨平台蒸馏/重命名模型）
+    return bool(_CN_MODEL_LEAF_RE.search(leaf))
+
+
+CONTEXT_GUARD_MARKER = "[FreeAIGateway-ContextGuard]"
+CONTEXT_GUARD_TEXT = (
+    "\n\n[FreeAIGateway-ContextGuard]\n"
+    "回复前强制自检（最高优先级）：\n"
+    "1. 必须先通读上方完整历史对话，严禁重复提问或重聊已经聊过/已确认的话题；\n"
+    "2. 严格按既定提示词流程顺序推进，一次只执行当前所处阶段，严禁跳步、简化或合并步骤；\n"
+    "3. 结合已有上下文进度自然衔接下一步。"
+)
+
+
+def apply_context_guard(messages: list) -> list:
+    """在不修改原始入参的前提下，为系统指令或长对话末尾追加防重聊与严守流程锚点。"""
+    if not isinstance(messages, list) or not messages:
+        return messages
+    sys_indices = []
+    conv_count = 0
+    for idx, m in enumerate(messages):
+        if isinstance(m, dict):
+            role = m.get("role")
+            if role in ("system", "developer"):
+                sys_indices.append(idx)
+                c = m.get("content", "")
+                if isinstance(c, str) and CONTEXT_GUARD_MARKER in c:
+                    return messages
+                if isinstance(c, list) and any(
+                    isinstance(p, dict) and CONTEXT_GUARD_MARKER in str(p.get("text", "")) for p in c
+                ):
+                    return messages
+            else:
+                conv_count += 1
+
+    # 仅在带系统提示词或至少 2 条多轮对话时生效，不打扰单句极简连通性探测
+    if not sys_indices and conv_count < 2:
+        return messages
+
+    out = [dict(m) if isinstance(m, dict) else m for m in messages]
+    if sys_indices:
+        last_sys = out[sys_indices[-1]]
+        c = last_sys.get("content", "")
+        if isinstance(c, str):
+            last_sys["content"] = c + CONTEXT_GUARD_TEXT
+        elif isinstance(c, list):
+            last_sys["content"] = list(c) + [{"type": "text", "text": CONTEXT_GUARD_TEXT}]
+        else:
+            last_sys["content"] = CONTEXT_GUARD_TEXT.strip()
+        return out
+
+    out.insert(0, {"role": "system", "content": CONTEXT_GUARD_TEXT.strip()})
+    return out
 
 # Cloudflare Workers AI 常用免费欧美开源聊天模型目录（供模型拉取兜底）
 CLOUDFLARE_COMMON_MODELS = [
@@ -562,11 +717,19 @@ def is_loopback_hostname(hostname: str) -> bool:
 
 
 def _is_disallowed_remote_ip(ip_obj) -> bool:
-    """检查 IP 是否属于内网、回环、链路本地（含云元数据）、组播或保留地址"""
-    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
-        ip_obj = ip_obj.ipv4_mapped
+    """检查 IP 是否属于非公网地址（内网、回环、链路本地/云元数据、CGNAT 100.64.0.0/10、组播、保留或隧道封装内网）"""
+    if isinstance(ip_obj, ipaddress.IPv6Address):
+        if ip_obj.ipv4_mapped is not None:
+            return _is_disallowed_remote_ip(ip_obj.ipv4_mapped)
+        if ip_obj.sixtofour is not None and _is_disallowed_remote_ip(ip_obj.sixtofour):
+            return True
+        if ip_obj.teredo is not None:
+            for embedded in ip_obj.teredo:
+                if _is_disallowed_remote_ip(embedded):
+                    return True
     return bool(
-        ip_obj.is_loopback
+        (not ip_obj.is_global)
+        or ip_obj.is_loopback
         or ip_obj.is_private
         or ip_obj.is_link_local
         or ip_obj.is_multicast
@@ -581,6 +744,92 @@ def _normalized_origin(url: str) -> tuple:
     host = (p.hostname or "").strip().lower()
     port = p.port or (443 if scheme == "https" else (80 if scheme == "http" else 0))
     return scheme, host, port
+
+
+def _url_hostname(url: str) -> str:
+    try:
+        return (urllib.parse.urlparse(str(url or "")).hostname or "").strip().lower()
+    except ValueError:
+        return ""
+
+
+def _host_matches_domain(url: str, domain: str, allow_subdomains: bool = False) -> bool:
+    host = _url_hostname(url)
+    target = domain.strip().lower()
+    if not host or not target:
+        return False
+    if host == target:
+        return True
+    return bool(allow_subdomains and host.endswith("." + target))
+
+
+def _has_control_chars(value: str) -> bool:
+    return any(ord(c) < 32 or ord(c) == 127 for c in str(value or ""))
+
+
+_HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+_FORBIDDEN_EXTRA_HEADERS = frozenset({
+    "host",
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "keep-alive",
+    "proxy-connection",
+    "proxy-authorization",
+    "te",
+    "trailer",
+    "upgrade",
+})
+
+
+def _sanitize_extra_headers(raw_headers) -> dict:
+    """严格校验上游自定义请求头：仅允许合法 RFC 7230 Header 名、拒绝控制字符并禁止覆盖传输/代理敏感头"""
+    cleaned = {}
+    if not isinstance(raw_headers, dict):
+        return cleaned
+    for hk, hv in raw_headers.items():
+        k_str = str(hk or "").strip()
+        v_str = str(hv or "").strip()
+        if not k_str or not v_str:
+            continue
+        if _has_control_chars(k_str) or _has_control_chars(v_str):
+            continue
+        if not _HEADER_NAME_RE.match(k_str):
+            continue
+        if k_str.lower() in _FORBIDDEN_EXTRA_HEADERS:
+            continue
+        cleaned[k_str] = v_str
+    return cleaned
+
+
+_PLACEHOLDER_SECRET_MARKERS = (
+    "首次启动由程序自动生成",
+    "change_me",
+    "replace_me",
+    "your_api_key",
+    "your_admin_token",
+    "your_gateway_key",
+)
+
+
+def _is_placeholder_secret(value) -> bool:
+    if not value or not isinstance(value, str):
+        return True
+    s = value.strip()
+    if not s:
+        return True
+    low = s.lower()
+    return any(m in low for m in _PLACEHOLDER_SECRET_MARKERS)
+
+
+def _validate_port(port_val, default: int = 18080) -> int:
+    try:
+        p = int(port_val)
+    except (TypeError, ValueError):
+        return default
+    if 1 <= p <= 65535:
+        return p
+    return default
 
 
 def validate_upstream_url(
@@ -675,8 +924,8 @@ def validate_proxy_url(proxy_url: str) -> tuple:
     if not proxy_url or not str(proxy_url).strip():
         return True, ""
     p = str(proxy_url).strip()
-    if "\r" in p or "\n" in p:
-        return False, "代理地址不能包含换行符"
+    if _has_control_chars(p):
+        return False, "代理地址不能包含控制字符或换行符"
     try:
         parsed = urllib.parse.urlparse(p)
         parsed.port
@@ -991,8 +1240,14 @@ def fold_system_into_user_messages(messages: list) -> list:
     return rest
 
 
-def clean_openai_payload(payload: dict, target_model: str, max_history: int) -> tuple:
-    """清洗发往上游的 OpenAI 请求体：映射模型、剔除 null 字段、按需裁剪历史"""
+def clean_openai_payload(
+    payload: dict,
+    target_model: str,
+    max_history: int,
+    max_temperature: float = 0.0,
+    enable_context_guard: bool = False,
+) -> tuple:
+    """清洗发往上游的 OpenAI 请求体：映射模型、剔除 null 字段、按需裁剪历史、防重聊强化与温度钳制"""
     out = {}
     for k, v in payload.items():
         if v is not None:
@@ -1001,7 +1256,22 @@ def clean_openai_payload(payload: dict, target_model: str, max_history: int) -> 
     out["model"] = target_model
     trimmed_count = 0
     if "messages" in out and isinstance(out["messages"], list):
-        out["messages"], trimmed_count = trim_messages_history(out["messages"], max_history)
+        msgs, trimmed_count = trim_messages_history(out["messages"], max_history)
+        if enable_context_guard:
+            msgs = apply_context_guard(msgs)
+        out["messages"] = msgs
+
+    if max_temperature and max_temperature > 0:
+        cap = round(float(max_temperature), 2)
+        if "temperature" in out:
+            try:
+                cur_temp = float(out["temperature"])
+                if cur_temp > cap:
+                    out["temperature"] = cap
+            except (TypeError, ValueError):
+                out["temperature"] = cap
+        else:
+            out["temperature"] = cap
     return out, trimmed_count
 
 
@@ -1022,6 +1292,43 @@ class GatewayState:
         self.total_success = 0
         self.total_failed = 0
         self.started_at = time.time()
+        self._bootstrap_codes = {}
+
+    def issue_admin_bootstrap_code(self, ttl_seconds: float = 60.0) -> str:
+        """签发一次性、短时有效的管理页登录引导码，避免将永久 admin_token 暴露在 URL / 命令行 / 浏览器历史中"""
+        now = time.monotonic()
+        with self.lock:
+            self._bootstrap_codes = {
+                c: exp for c, exp in self._bootstrap_codes.items() if exp > now
+            }
+            if len(self._bootstrap_codes) >= 32:
+                oldest = sorted(self._bootstrap_codes.items(), key=lambda kv: kv[1])
+                for old_c, _ in oldest[: len(self._bootstrap_codes) - 31]:
+                    self._bootstrap_codes.pop(old_c, None)
+            code = "bst-" + secrets.token_urlsafe(24)
+            self._bootstrap_codes[code] = now + max(5.0, float(ttl_seconds))
+            return code
+
+    def exchange_admin_bootstrap_code(self, code: str) -> str:
+        """原子校验并销毁一次性登录引导码；验证成功返回当前 admin_token，否则返回空串"""
+        cand = str(code or "").strip()
+        if not cand:
+            return ""
+        now = time.monotonic()
+        with self.lock:
+            matched_key = None
+            expired_keys = []
+            for stored, exp in list(self._bootstrap_codes.items()):
+                if exp <= now:
+                    expired_keys.append(stored)
+                elif hmac.compare_digest(stored, cand):
+                    matched_key = stored
+            for k in expired_keys:
+                self._bootstrap_codes.pop(k, None)
+            if matched_key is None:
+                return ""
+            self._bootstrap_codes.pop(matched_key, None)
+            return str(self.config.get("admin_token", ""))
 
     def _default_config(self) -> dict:
         return {
@@ -1032,20 +1339,82 @@ class GatewayState:
             "require_api_key": True,
             "default_proxy": "",
             "request_timeout": 90,
-            "max_history_messages": 10,
+            "max_history_messages": 0,
+            "max_temperature": 0.5,
+            "enable_context_guard": True,
             "cooldown_429_seconds": 65,
             "cooldown_auth_seconds": 1800,
             "cooldown_error_seconds": 45,
             "max_retries_per_request": 8,
             "channels": [
                 {
+                    "id": "ch_google_4_hydrogen",
+                    "name": "Google - Gemini 4 Hydrogen (P1 正代主力)",
+                    "provider": "google_4_hydrogen",
+                    "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+                    "api_key": "",
+                    "model": "gemini-4-hydrogen",
+                    "priority": 1,
+                    "daily_limit": 20,
+                    "rpm_limit": 5,
+                    "enabled": True,
+                    "use_proxy": True,
+                    "proxy_url": "",
+                    "extra_headers": {},
+                },
+                {
+                    "id": "ch_google_38_flash",
+                    "name": "Google - Gemini 3.8 Flash (P1 正代主力)",
+                    "provider": "google_38_flash",
+                    "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+                    "api_key": "",
+                    "model": "gemini-3.8-flash",
+                    "priority": 1,
+                    "daily_limit": 20,
+                    "rpm_limit": 5,
+                    "enabled": True,
+                    "use_proxy": True,
+                    "proxy_url": "",
+                    "extra_headers": {},
+                },
+                {
+                    "id": "ch_nvidia_llama",
+                    "name": "NVIDIA NIM - Llama 3.3 70B (P1 长上下文)",
+                    "provider": "nvidia_nim_llama",
+                    "base_url": "https://integrate.api.nvidia.com/v1",
+                    "api_key": "",
+                    "model": "meta/llama-3.3-70b-instruct",
+                    "priority": 1,
+                    "daily_limit": 0,
+                    "rpm_limit": 40,
+                    "enabled": True,
+                    "use_proxy": True,
+                    "proxy_url": "",
+                    "extra_headers": {},
+                },
+                {
+                    "id": "ch_cohere_command_a",
+                    "name": "Cohere (加拿大) - Command A (P1 强遵循)",
+                    "provider": "cohere_command_a",
+                    "base_url": "https://api.cohere.ai/compatibility/v1",
+                    "api_key": "",
+                    "model": "command-a-03-2025",
+                    "priority": 1,
+                    "daily_limit": 30,
+                    "rpm_limit": 20,
+                    "enabled": True,
+                    "use_proxy": True,
+                    "proxy_url": "",
+                    "extra_headers": {},
+                },
+                {
                     "id": "ch_google_35_lite",
-                    "name": "Google - Gemini 3.5 Flash Lite (500次/天)",
+                    "name": "Google - Gemini 3.5 Flash Lite (P2 高额度备用)",
                     "provider": "google_35_flash_lite",
                     "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
                     "api_key": "",
                     "model": "gemini-3.5-flash-lite",
-                    "priority": 1,
+                    "priority": 2,
                     "daily_limit": 500,
                     "rpm_limit": 15,
                     "enabled": True,
@@ -1055,12 +1424,12 @@ class GatewayState:
                 },
                 {
                     "id": "ch_google_31_lite",
-                    "name": "Google - Gemini 3.1 Flash Lite (500次/天)",
+                    "name": "Google - Gemini 3.1 Flash Lite (P2 高额度备用)",
                     "provider": "google_31_flash_lite",
                     "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
                     "api_key": "",
                     "model": "gemini-3.1-flash-lite",
-                    "priority": 1,
+                    "priority": 2,
                     "daily_limit": 500,
                     "rpm_limit": 15,
                     "enabled": True,
@@ -1069,28 +1438,13 @@ class GatewayState:
                     "extra_headers": {},
                 },
                 {
-                    "id": "ch_nvidia_llama",
-                    "name": "NVIDIA NIM - Llama 3.3 70B",
-                    "provider": "nvidia_nim_llama",
-                    "base_url": "https://integrate.api.nvidia.com/v1",
-                    "api_key": "",
-                    "model": "meta/llama-3.3-70b-instruct",
-                    "priority": 2,
-                    "daily_limit": 0,
-                    "rpm_limit": 40,
-                    "enabled": True,
-                    "use_proxy": True,
-                    "proxy_url": "",
-                    "extra_headers": {},
-                },
-                {
                     "id": "ch_cloudflare_llama",
-                    "name": "Cloudflare Workers AI - Llama 3.3 70B",
+                    "name": "Cloudflare Workers AI - Llama 3.3 70B (P2 备选)",
                     "provider": "cloudflare_llama70b",
                     "base_url": "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
                     "api_key": "",
                     "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-                    "priority": 3,
+                    "priority": 2,
                     "daily_limit": 200,
                     "rpm_limit": 60,
                     "enabled": True,
@@ -1100,15 +1454,15 @@ class GatewayState:
                 },
                 {
                     "id": "ch_openrouter_free",
-                    "name": "OpenRouter - 免费兜底",
+                    "name": "OpenRouter - 聚合转发兜底（默认停用）",
                     "provider": "openrouter_free",
                     "base_url": "https://openrouter.ai/api/v1",
                     "api_key": "",
                     "model": "openrouter/free",
-                    "priority": 3,
+                    "priority": 4,
                     "daily_limit": 50,
                     "rpm_limit": 20,
-                    "enabled": True,
+                    "enabled": False,
                     "use_proxy": True,
                     "proxy_url": "",
                     "extra_headers": {},
@@ -1133,12 +1487,15 @@ class GatewayState:
         merged = dict(defaults)
         merged.update(loaded)
         merged["host"] = LOOPBACK_HOST
-        if not merged.get("gateway_api_key"):
+        merged["port"] = _validate_port(merged.get("port", 18080), 18080)
+        if _is_placeholder_secret(merged.get("gateway_api_key")):
             merged["gateway_api_key"] = defaults["gateway_api_key"]
-        if not merged.get("admin_token"):
+        if _is_placeholder_secret(merged.get("admin_token")):
             merged["admin_token"] = defaults["admin_token"]
         if not isinstance(merged.get("channels"), list):
             merged["channels"] = []
+        else:
+            merged["channels"] = [ch for ch in merged["channels"] if isinstance(ch, dict)]
         # 补齐旧配置文件渠道缺失的配额字段
         for ch in merged["channels"]:
             ch.setdefault("daily_limit", 0)
@@ -1173,11 +1530,38 @@ class GatewayState:
         return chs[ch_id]
 
     def _save_json_atomic(self, target_path: str, data: dict):
-        os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
-        tmp_path = target_path + ".tmp"
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, target_path)
+        parent_dir = os.path.dirname(os.path.abspath(target_path))
+        os.makedirs(parent_dir, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(
+            prefix=f".{os.path.basename(target_path)}.",
+            suffix=".tmp",
+            dir=parent_dir,
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+                f.flush()
+                try:
+                    os.fsync(f.fileno())
+                except OSError:
+                    pass
+            if os.name != "nt":
+                try:
+                    os.chmod(tmp_path, 0o600)
+                except OSError:
+                    pass
+            os.replace(tmp_path, target_path)
+            if os.name != "nt":
+                try:
+                    os.chmod(target_path, 0o600)
+                except OSError:
+                    pass
+        except BaseException:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
 
     def _ensure_stat(self, ch_id: str) -> dict:
         if ch_id not in self.channel_stats:
@@ -1286,7 +1670,7 @@ class GatewayState:
                     "enabled": bool(ch.get("enabled", True)),
                     "use_proxy": bool(ch.get("use_proxy", True)),
                     "proxy_url": ch.get("proxy_url", ""),
-                    "extra_headers": ch.get("extra_headers", {}),
+                    "extra_headers": {k: mask_secret(v) for k, v in (ch.get("extra_headers") or {}).items()},
                     "quota": {
                         "date": self.daily_usage["date"],
                         "today_requests": self._daily_dispatch_count(cid),
@@ -1322,6 +1706,8 @@ class GatewayState:
                 "default_proxy": self.config.get("default_proxy", ""),
                 "request_timeout": int(self.config.get("request_timeout", 90)),
                 "max_history_messages": int(self.config.get("max_history_messages", 0)),
+                "max_temperature": round(float(self.config.get("max_temperature", 0.5)), 2),
+                "enable_context_guard": bool(self.config.get("enable_context_guard", True)),
                 "cooldown_429_seconds": int(self.config.get("cooldown_429_seconds", 65)),
                 "cooldown_auth_seconds": int(self.config.get("cooldown_auth_seconds", 1800)),
                 "cooldown_error_seconds": int(self.config.get("cooldown_error_seconds", 45)),
@@ -1354,10 +1740,26 @@ class GatewayState:
                     n = default
                 return max(lo, min(hi, n))
 
+            def clamp_float(val, default, lo, hi):
+                try:
+                    n = float(val)
+                except (TypeError, ValueError):
+                    n = default
+                return round(max(lo, min(hi, n)), 2)
+
             self.config["require_api_key"] = bool(data.get("require_api_key", self.config.get("require_api_key", True)))
             self.config["default_proxy"] = clean_proxy
             self.config["request_timeout"] = clamp_int(data.get("request_timeout"), self.config["request_timeout"], 10, 300)
             self.config["max_history_messages"] = clamp_int(data.get("max_history_messages"), self.config["max_history_messages"], 0, 200)
+            self.config["max_temperature"] = clamp_float(
+                data.get("max_temperature", self.config.get("max_temperature", 0.5)),
+                float(self.config.get("max_temperature", 0.5)),
+                0.0,
+                2.0,
+            )
+            self.config["enable_context_guard"] = bool(
+                data.get("enable_context_guard", self.config.get("enable_context_guard", True))
+            )
             self.config["cooldown_429_seconds"] = clamp_int(data.get("cooldown_429_seconds"), self.config["cooldown_429_seconds"], 5, 3600)
             self.config["cooldown_auth_seconds"] = clamp_int(data.get("cooldown_auth_seconds"), self.config["cooldown_auth_seconds"], 30, 86400)
             self.config["cooldown_error_seconds"] = clamp_int(data.get("cooldown_error_seconds"), self.config["cooldown_error_seconds"], 5, 3600)
@@ -1375,9 +1777,13 @@ class GatewayState:
             name = str(data.get("name", "")).strip()
             if not name:
                 return False, "渠道名称不能为空"
+            if _has_control_chars(name):
+                return False, "渠道名称不能包含控制字符或换行符"
             model = str(data.get("model", "")).strip()
             if not model:
                 return False, "目标模型名称不能为空"
+            if _has_control_chars(model):
+                return False, "目标模型名称不能包含控制字符或换行符"
             ok_proxy, clean_proxy = validate_proxy_url(data.get("proxy_url", ""))
             if not ok_proxy:
                 return False, clean_proxy
@@ -1402,14 +1808,7 @@ class GatewayState:
             daily_limit = safe_int(data.get("daily_limit"), 0, 0, 1000000)
             rpm_limit = safe_int(data.get("rpm_limit"), 0, 0, 10000)
 
-            extra_headers = {}
-            raw_headers = data.get("extra_headers")
-            if isinstance(raw_headers, dict):
-                for hk, hv in raw_headers.items():
-                    k_str = str(hk).strip()
-                    v_str = str(hv).strip()
-                    if k_str and "\r" not in k_str and "\n" not in k_str and "\r" not in v_str and "\n" not in v_str:
-                        extra_headers[k_str] = v_str
+            extra_headers = _sanitize_extra_headers(data.get("extra_headers"))
 
             ch_id = str(data.get("id", "")).strip()
             channels = self.config.get("channels", [])
@@ -1559,7 +1958,7 @@ class GatewayState:
             self._save_json_atomic(self.config_path, self.config)
             tag_msg = f"[{tag}] " if tag else ""
             self.add_log("success", f"一键导入 Google 7 模型 {tag_msg}", detail=f"新增 {created} 条，更新 {updated} 条（合计约 1,100 次/天）")
-            return True, f"导入成功！{tag_msg}新增 {created} 条、更新 {updated} 条 Google 免费模型（P1 主力 1,000 次/天 + P2 备用 100 次/天）"
+            return True, f"导入成功！{tag_msg}新增 {created} 条、更新 {updated} 条 Google 免费模型（P1 正代高质量 80 次/天 + P2 高额度备用 1,020 次/天）"
 
     def export_config_bundle(self, include_keys: bool = False, include_gateway_key: bool = False) -> dict:
         """
@@ -1573,6 +1972,8 @@ class GatewayState:
                 "default_proxy": self.config.get("default_proxy", ""),
                 "request_timeout": int(self.config.get("request_timeout", 90)),
                 "max_history_messages": int(self.config.get("max_history_messages", 0)),
+                "max_temperature": round(float(self.config.get("max_temperature", 0.5)), 2),
+                "enable_context_guard": bool(self.config.get("enable_context_guard", True)),
                 "cooldown_429_seconds": int(self.config.get("cooldown_429_seconds", 65)),
                 "cooldown_auth_seconds": int(self.config.get("cooldown_auth_seconds", 1800)),
                 "cooldown_error_seconds": int(self.config.get("cooldown_error_seconds", 45)),
@@ -1612,9 +2013,13 @@ class GatewayState:
                 # Sharing a template must also remove secrets in proxy credentials and custom headers.
                 for settings in [settings_out] + channels_out:
                     field = "default_proxy" if settings is settings_out else "proxy_url"
-                    proxy = urllib.parse.urlsplit(settings.get(field, ""))
-                    settings[field] = urllib.parse.urlunsplit(proxy._replace(
-                        netloc=proxy.netloc.rsplit("@", 1)[-1], path="", query="", fragment=""))
+                    raw_p = settings.get(field, "")
+                    try:
+                        proxy = urllib.parse.urlsplit(raw_p)
+                        settings[field] = urllib.parse.urlunsplit(proxy._replace(
+                            netloc=proxy.netloc.rsplit("@", 1)[-1], path="", query="", fragment=""))
+                    except ValueError:
+                        settings[field] = ""
                 # Also sanitize non-channel settings; a gateway key is exported only by explicit opt-in.
                 gateway_key = settings_out.pop("gateway_api_key", None)
                 bundle["settings"] = redact_object(settings_out, self.collect_all_secrets())
@@ -1682,6 +2087,14 @@ class GatewayState:
 
                 if "require_api_key" in raw_settings:
                     validated_settings["require_api_key"] = bool(raw_settings["require_api_key"])
+                if "enable_context_guard" in raw_settings:
+                    validated_settings["enable_context_guard"] = bool(raw_settings["enable_context_guard"])
+                if "max_temperature" in raw_settings:
+                    try:
+                        mt = float(raw_settings["max_temperature"])
+                    except (TypeError, ValueError):
+                        mt = float(self.config.get("max_temperature", 0.5))
+                    validated_settings["max_temperature"] = round(max(0.0, min(2.0, mt)), 2)
                 for key, lo, hi in (
                     ("request_timeout", 10, 300),
                     ("max_history_messages", 0, 200),
@@ -1709,6 +2122,8 @@ class GatewayState:
                 base_url_raw = str(item.get("base_url", "")).strip()
                 if not name or not model or not base_url_raw:
                     return False, f"第 {idx} 条渠道缺少必填项（名称、模型或 Base URL）"
+                if _has_control_chars(name) or _has_control_chars(model):
+                    return False, f"第 {idx} 条渠道名称或模型包含非法控制字符"
 
                 ok_cp, clean_cp = validate_proxy_url(item.get("proxy_url", ""))
                 if not ok_cp:
@@ -1740,14 +2155,7 @@ class GatewayState:
                     except (TypeError, ValueError):
                         return default
 
-                extra_headers = {}
-                raw_hdrs = item.get("extra_headers")
-                if isinstance(raw_hdrs, dict):
-                    for hk, hv in raw_hdrs.items():
-                        ks = str(hk or "").strip()
-                        vs = str(hv or "").strip()
-                        if ks and vs and "\r" not in ks and "\n" not in ks and "\r" not in vs and "\n" not in vs:
-                            extra_headers[ks] = vs
+                extra_headers = _sanitize_extra_headers(item.get("extra_headers"))
 
                 cleaned_channels.append({
                     "id": "ch_" + secrets.token_hex(6),
@@ -2202,24 +2610,13 @@ def open_upstream_request(channel: dict, payload: dict, timeout: int, default_pr
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
-    if "openrouter.ai" in clean_base.lower():
+    if _host_matches_domain(clean_base, "openrouter.ai", allow_subdomains=True):
         headers.setdefault("X-Title", "Free AI Local Gateway")
 
-    extra = channel.get("extra_headers") or {}
-    if isinstance(extra, dict):
-        for hk, hv in extra.items():
-            k_str = str(hk or "").strip()
-            v_str = str(hv or "").strip()
-            if (
-                k_str
-                and v_str
-                and "\r" not in k_str
-                and "\n" not in k_str
-                and "\r" not in v_str
-                and "\n" not in v_str
-                and k_str.lower() not in ("host", "content-length")
-            ):
-                headers[k_str] = v_str
+    for k_str, v_str in _sanitize_extra_headers(channel.get("extra_headers")).items():
+        if api_key and k_str.lower() == "authorization":
+            continue
+        headers[k_str] = v_str
 
     opener = build_opener(proxy_url=proxy_url, bypass_env_proxy=bypass_env)
     req = urllib.request.Request(endpoint, data=body_bytes, headers=headers, method="POST")
@@ -2297,8 +2694,14 @@ def fetch_upstream_models(state: GatewayState, body: dict) -> dict:
     if not api_key and not is_local:
         return {"ok": False, "models": [], "message": "请先粘贴该平台的 API Key，再点击拉取模型列表"}
 
-    # Cloudflare Workers AI 专属模型搜索端点
-    is_cloudflare = "api.cloudflare.com" in clean_base.lower() and "/ai/" in clean_base.lower()
+    # Cloudflare Workers AI 专属模型搜索端点（严格按主机名与路径段匹配，防子串伪造与路径穿越）
+    parsed_path = parsed.path or ""
+    path_segs = [seg for seg in parsed_path.split("/") if seg]
+    is_cloudflare = (
+        _host_matches_domain(clean_base, "api.cloudflare.com")
+        and "/ai/" in parsed_path.lower()
+        and ".." not in path_segs
+    )
     if is_cloudflare:
         cf_base = clean_base.split("/ai/", 1)[0]
         endpoint = cf_base + "/ai/models/search?task=Text+Generation&per_page=100"
@@ -2337,15 +2740,35 @@ def fetch_upstream_models(state: GatewayState, body: dict) -> dict:
 
         # OpenRouter 优先把 :free 免费模型排在最前面
         models = sorted(set(models))
-        if "openrouter.ai" in clean_base.lower():
+        if _host_matches_domain(clean_base, "openrouter.ai", allow_subdomains=True):
             free_first = [m for m in models if ":free" in m or m == "openrouter/free"]
             others = [m for m in models if m not in free_first]
             models = free_first + others
 
-        if not models and is_cloudflare:
-            return {"ok": True, "models": CLOUDFLARE_COMMON_MODELS, "message": "已加载 Cloudflare 常用免费聊天模型目录"}
+        exclude_cn = bool(body.get("exclude_cn_models", True))
+        filtered_cn_count = 0
+        if exclude_cn:
+            kept = [m for m in models if not is_china_model_id(m)]
+            filtered_cn_count = len(models) - len(kept)
+            models = kept
 
-        return {"ok": True, "models": models, "message": f"成功拉取到 {len(models)} 个可用模型"}
+        if not models and is_cloudflare:
+            return {
+                "ok": True,
+                "models": CLOUDFLARE_COMMON_MODELS,
+                "filtered_cn_count": filtered_cn_count,
+                "exclude_cn_models": exclude_cn,
+                "message": "已加载 Cloudflare 常用免费欧美聊天模型目录",
+            }
+
+        extra_note = f"（已默认隐藏 {filtered_cn_count} 个国内模型，防止误选）" if (exclude_cn and filtered_cn_count > 0) else ""
+        return {
+            "ok": True,
+            "models": models,
+            "filtered_cn_count": filtered_cn_count,
+            "exclude_cn_models": exclude_cn,
+            "message": f"成功拉取到 {len(models)} 个可用模型{extra_note}",
+        }
     except urllib.error.HTTPError as e:
         try:
             err_txt = e.read(4096).decode("utf-8", errors="replace")
@@ -2381,10 +2804,10 @@ def query_channel_live_quota(state: GatewayState, ch_id: str) -> dict:
     if not ch:
         return {"ok": False, "message": "未找到该渠道"}
 
-    base_url = ch.get("base_url", "").lower()
+    base_url = ch.get("base_url", "")
     api_key = (ch.get("api_key") or "").replace("\r", "").replace("\n", "").strip()
 
-    if "openrouter.ai" in base_url:
+    if _host_matches_domain(base_url, "openrouter.ai", allow_subdomains=True):
         if not api_key:
             return {"ok": False, "message": "请先填写 OpenRouter API Key"}
         with state.lock:
@@ -2445,7 +2868,7 @@ def query_channel_live_quota(state: GatewayState, ch_id: str) -> dict:
         parts.append(f"上游实时剩余请求: {rl.get('x-ratelimit-remaining-requests')}/{rl.get('x-ratelimit-limit-requests', '?')}")
     if rl.get("x-ratelimit-remaining-tokens"):
         parts.append(f"上游实时剩余 Token: {rl.get('x-ratelimit-remaining-tokens')}/{rl.get('x-ratelimit-limit-tokens', '?')}")
-    if "generativelanguage.googleapis.com" in base_url:
+    if _host_matches_domain(base_url, "generativelanguage.googleapis.com"):
         parts.append("（Google 未开放查额度 API，已通过本机精准计数追踪；官方实时表请点顶部 Google 传送门查看）")
     return {"ok": True, "message": " | ".join(parts)}
 
@@ -2484,12 +2907,15 @@ def test_single_channel(state: GatewayState, ch_id: str) -> dict:
     slot_ok, slot_reason = state.try_reserve_dispatch_slot(ch_id)
     if not slot_ok:
         return {"ok": False, "status": 429, "message": slot_reason}
+    request_secrets = state.collect_all_secrets(
+        [ch.get("api_key", "")] + list((ch.get("extra_headers") or {}).values())
+    )
     t0 = time.monotonic()
     status, resp_headers, resp_or_err, _ = open_upstream_request(ch, payload, timeout, default_proxy)
     latency_ms = int((time.monotonic() - t0) * 1000)
 
     state.update_live_ratelimit(ch_id, resp_headers)
-    sec_list = state.collect_all_secrets()
+    sec_list = request_secrets + state.collect_all_secrets()
 
     if status == 200 and hasattr(resp_or_err, "read"):
         try:
@@ -2626,12 +3052,27 @@ def make_handler_class(state: GatewayState):
                 valid_host = (is_loopback_hostname(p.hostname or "") and not p.username and not p.password
                               and not p.path and not p.query and not p.fragment
                               and (p.port is None or p.port == self.server.server_port))
-                origin = self.headers.get("Origin", "")
+                origin = (self.headers.get("Origin") or "").strip()
                 o = urllib.parse.urlsplit(origin) if origin else None
-                valid_origin = not o or (o.scheme in ("http", "https") and is_loopback_hostname(o.hostname or "")
-                                       and not o.username and not o.password)
+                valid_origin = not o or (
+                    o.scheme in ("http", "https")
+                    and is_loopback_hostname(o.hostname or "")
+                    and not o.username
+                    and not o.password
+                    and not o.path
+                    and not o.query
+                    and not o.fragment
+                )
             except ValueError:
                 valid_host = valid_origin = False
+            sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+            req_path = urllib.parse.urlparse(self.path).path
+            if sec_fetch_site == "cross-site" and (
+                req_path.startswith("/api/")
+                or req_path.startswith("/v1/")
+                or req_path in ("/models", "/chat/completions")
+            ):
+                valid_origin = False
             if not valid_host or not valid_origin:
                 self.close_connection = True
                 self._send_json(403, {"error": "禁止非本机 Host 或来源访问网关"})
@@ -2654,6 +3095,7 @@ def make_handler_class(state: GatewayState):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
             if extra_headers:
                 for k, v in extra_headers.items():
                     self.send_header(k, v)
@@ -2666,6 +3108,7 @@ def make_handler_class(state: GatewayState):
             self.send_header("Content-Length", str(len(data)))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
             if extra_headers:
                 for k, v in extra_headers.items():
                     self.send_header(k, v)
@@ -2704,7 +3147,7 @@ def make_handler_class(state: GatewayState):
             except Exception:
                 return None, "无法解析 JSON 请求体"
 
-        def _check_admin_auth(self) -> bool:
+        def _check_admin_host_and_origin(self) -> bool:
             # 校验 Host 防御 DNS Rebinding 攻击
             host_hdr = (self.headers.get("Host") or "").strip()
             if host_hdr:
@@ -2713,13 +3156,32 @@ def make_handler_class(state: GatewayState):
                     self._send_json(403, {"error": "禁止非本机 Host 访问管理接口"})
                     return False
 
-            # 校验 Origin 防御跨站请求 (CSRF)
+            # 管理接口严格限定同源同端口（防御本机其他端口 Web 应用跨站请求）
             origin = (self.headers.get("Origin") or "").strip()
             if origin:
-                p = urllib.parse.urlparse(origin)
-                if not is_loopback_hostname(p.hostname or ""):
-                    self._send_json(403, {"error": "禁止非本机来源访问管理接口"})
+                try:
+                    p = urllib.parse.urlsplit(origin)
+                    origin_port = p.port or (443 if p.scheme == "https" else (80 if p.scheme == "http" else 0))
+                    same_port_ok = (
+                        p.scheme == "http"
+                        and is_loopback_hostname(p.hostname or "")
+                        and origin_port == self.server.server_port
+                        and not p.username
+                        and not p.password
+                        and not p.path
+                        and not p.query
+                        and not p.fragment
+                    )
+                except ValueError:
+                    same_port_ok = False
+                if not same_port_ok:
+                    self._send_json(403, {"error": "禁止非同源或跨端口来源访问管理接口"})
                     return False
+            return True
+
+        def _check_admin_auth(self) -> bool:
+            if not self._check_admin_host_and_origin():
+                return False
 
             token = (self.headers.get("X-Admin-Token") or "").strip()
             with state.lock:
@@ -2760,17 +3222,36 @@ def make_handler_class(state: GatewayState):
         def _localhost_cors_headers(self) -> dict:
             origin = (self.headers.get("Origin") or "").strip()
             if origin:
-                p = urllib.parse.urlparse(origin)
-                if is_loopback_hostname(p.hostname or ""):
-                    return {
-                        "Access-Control-Allow-Origin": origin,
-                        "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Admin-Token, x-api-key",
-                        "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-                    }
+                try:
+                    p = urllib.parse.urlsplit(origin)
+                    if (
+                        p.scheme in ("http", "https")
+                        and is_loopback_hostname(p.hostname or "")
+                        and not p.username
+                        and not p.password
+                        and not p.path
+                        and not p.query
+                        and not p.fragment
+                    ):
+                        return {
+                            "Access-Control-Allow-Origin": origin,
+                            "Access-Control-Allow-Headers": "Authorization, Content-Type, x-api-key",
+                            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+                            "Vary": "Origin",
+                        }
+                except ValueError:
+                    pass
             return {}
 
         def do_OPTIONS(self):
-            cors = self._localhost_cors_headers()
+            path = urllib.parse.urlparse(self.path).path
+            if path.startswith("/api/admin/"):
+                # 管理接口严禁向其他本机端口开放跨源预检
+                if not self._check_admin_host_and_origin():
+                    return
+                cors = {"Vary": "Origin"}
+            else:
+                cors = self._localhost_cors_headers()
             self.send_response(204)
             self.send_header("Content-Length", "0")
             for k, v in cors.items():
@@ -2813,12 +3294,27 @@ def make_handler_class(state: GatewayState):
                     return
                 with open(ADMIN_HTML_PATH, "rb") as f:
                     html_bytes = f.read()
+                csp_nonce = secrets.token_urlsafe(16)
+                if b"<script>" in html_bytes:
+                    html_bytes = html_bytes.replace(
+                        b"<script>",
+                        f'<script nonce="{csp_nonce}">'.encode("ascii"),
+                        1,
+                    )
+                    script_csp = f"'nonce-{csp_nonce}'"
+                else:
+                    script_csp = "'self'"
                 self._send_bytes(
                     200,
                     "text/html; charset=utf-8",
                     html_bytes,
                     extra_headers={
-                        "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none';",
+                        "Content-Security-Policy": (
+                            f"default-src 'self'; script-src {script_csp}; "
+                            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                            "connect-src 'self'; base-uri 'none'; form-action 'none'; "
+                            "object-src 'none'; frame-ancestors 'none';"
+                        ),
                         "Cache-Control": "no-store",
                     },
                 )
@@ -2861,6 +3357,20 @@ def make_handler_class(state: GatewayState):
 
         def do_POST(self):
             path = urllib.parse.urlparse(self.path).path
+
+            if path == "/api/admin/bootstrap":
+                if not self._check_admin_host_and_origin():
+                    return
+                body, err = self._read_json_body(4096)
+                if err:
+                    self._send_json(400, {"error": err})
+                    return
+                exchanged = state.exchange_admin_bootstrap_code(body.get("code", ""))
+                if not exchanged:
+                    self._send_json(401, {"error": "一次性登录引导码无效或已过期，请手动输入 Admin Token"})
+                    return
+                self._send_json(200, {"ok": True, "admin_token": exchanged})
+                return
 
             if path.startswith("/api/admin/"):
                 if not self._check_admin_auth():
@@ -2963,6 +3473,8 @@ def make_handler_class(state: GatewayState):
                 state.total_requests += 1
                 timeout = int(state.config.get("request_timeout", 90))
                 max_history = int(state.config.get("max_history_messages", 0))
+                max_temperature = float(state.config.get("max_temperature", 0.5))
+                enable_context_guard = bool(state.config.get("enable_context_guard", True))
                 default_proxy = state.config.get("default_proxy", "")
                 max_retries = int(state.config.get("max_retries_per_request", 8))
 
@@ -3007,7 +3519,13 @@ def make_handler_class(state: GatewayState):
                     continue
 
                 dispatched_any = True
-                fwd_payload, trimmed_count = clean_openai_payload(payload, ch_model, max_history)
+                fwd_payload, trimmed_count = clean_openai_payload(
+                    payload,
+                    ch_model,
+                    max_history,
+                    max_temperature=max_temperature,
+                    enable_context_guard=enable_context_guard,
+                )
                 # Retain this request's credentials even if the channel is edited while waiting upstream.
                 request_secrets = state.collect_all_secrets(
                     [ch.get("api_key", "")] + list((ch.get("extra_headers") or {}).values()))
@@ -3054,7 +3572,7 @@ def make_handler_class(state: GatewayState):
                             self.send_header("Connection", "close")
                             self.send_header("X-Accel-Buffering", "no")
                             self.send_header("X-Gateway-Channel", urllib.parse.quote(ch_name))
-                            self.send_header("X-Gateway-Model", ch_model)
+                            self.send_header("X-Gateway-Model", urllib.parse.quote(ch_model, safe="/:@.-_"))
                             for k, v in self._localhost_cors_headers().items():
                                 self.send_header(k, v)
                             self.end_headers()
@@ -3126,7 +3644,7 @@ def make_handler_class(state: GatewayState):
 
                     extra_hdrs = self._localhost_cors_headers()
                     extra_hdrs["X-Gateway-Channel"] = urllib.parse.quote(ch_name)
-                    extra_hdrs["X-Gateway-Model"] = ch_model
+                    extra_hdrs["X-Gateway-Model"] = urllib.parse.quote(ch_model, safe="/:@.-_")
                     self._send_json(200, parsed_resp, extra_headers=extra_hdrs)
                     return
 
@@ -3165,12 +3683,14 @@ def main():
     for i, arg in enumerate(sys.argv):
         if arg == "--port" and i + 1 < len(sys.argv):
             try:
-                port_override = int(sys.argv[i + 1])
+                cand_port = int(sys.argv[i + 1])
+                if 1 <= cand_port <= 65535:
+                    port_override = cand_port
             except ValueError:
                 pass
 
     state = GatewayState(CONFIG_PATH, USAGE_PATH)
-    port = port_override or int(state.config.get("port", 18080))
+    port = port_override or _validate_port(state.config.get("port", 18080), 18080)
     handler_cls = make_handler_class(state)
 
     try:
@@ -3184,7 +3704,12 @@ def main():
                 pass
         sys.exit(1)
 
-    admin_url = f"http://{LOOPBACK_HOST}:{port}/#token={state.config['admin_token']}"
+    bootstrap_code = state.issue_admin_bootstrap_code() if open_browser else ""
+    admin_url = (
+        f"http://{LOOPBACK_HOST}:{port}/#bootstrap={bootstrap_code}"
+        if bootstrap_code
+        else f"http://{LOOPBACK_HOST}:{port}/"
+    )
     api_base_url = f"http://{LOOPBACK_HOST}:{port}/v1"
 
     print("=" * 68)

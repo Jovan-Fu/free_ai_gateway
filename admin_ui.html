@@ -344,7 +344,7 @@
         <path d="M36 10 L17 35 H31 L27 54 L47 29 H33 Z" fill="#ffffff" />
       </svg>
       <h1>Free AI Gateway</h1>
-      <span class="badge-header" id="verBadge">v1.3.1 · 仅本机 127.0.0.1</span>
+      <span class="badge-header" id="verBadge">v1.5.1 · 仅本机 127.0.0.1</span>
     </div>
     <div class="btn-group">
       <button id="openBackupModalBtn" class="btn-sm">导入 / 导出配置</button>
@@ -475,20 +475,25 @@
       </div>
     </section>
 
-    <!-- 4. 省 Token 与网络设置 -->
+    <!-- 4. 长对话上下文、防重聊与网络设置 -->
     <section class="card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">4. 长提示词省 Token、冷却与代理设置</h2>
-          <div class="muted">专为“长系统提示词 + 自动聊天”优化，修改后立即生效并保存到本地 <code>config.json</code>。</div>
+          <h2 class="card-title">4. 长对话上下文、防重聊、温度与代理设置</h2>
+          <div class="muted">专为“长系统提示词 + 多轮流程对话”优化，修改后立即生效并保存到本地 <code>config.json</code>。</div>
         </div>
       </div>
 
       <div class="form-grid">
         <div class="field">
-          <label for="sMaxHist">历史消息最多保留条数（0 = 不裁剪）</label>
+          <label for="sMaxHist">历史消息最多保留条数（0 = 不裁剪，推荐）</label>
           <input type="number" id="sMaxHist" min="0" max="200" />
-          <span class="muted">推荐填 8~12，始终完整保留你的 System 长提示词，裁掉过旧历史可省 60%+ Token</span>
+          <span class="muted">默认 0 完整保留上下文；设太小（如 8~10）会导致忘记前面聊过的话题，如需裁剪建议至少填 40</span>
+        </div>
+        <div class="field">
+          <label for="sMaxTemp">温度上限钳制（0 = 不限制，推荐 0.4~0.5）</label>
+          <input type="number" id="sMaxTemp" min="0" max="2" step="0.05" />
+          <span class="muted">自动压低过高的 temperature（或客户端未传时的默认 1.0），减少自由发挥与流程跳步</span>
         </div>
         <div class="field">
           <label for="sProxy">全局上游代理（可选，解决 Google 等直连不通）</label>
@@ -513,7 +518,14 @@
         </div>
       </div>
 
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-top:14px;">
+      <div style="display:flex; flex-direction:column; gap:8px; margin-top:14px;">
+        <label class="checkbox-row">
+          <input type="checkbox" id="sContextGuard" />
+          <span>开启防重聊与严守流程强化（发往上游前自动在系统指令尾部追加防失忆自检锚点，避免重聊旧话题和跳步，推荐开启）</span>
+        </label>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-top:10px;">
         <label class="checkbox-row">
           <input type="checkbox" id="sRequireKey" />
           <span>要求聊天软件提供本机 Gateway API Key（建议保持勾选，仅老旧软件无法填 Key 时取消）</span>
@@ -546,7 +558,7 @@
       </div>
 
       <div class="field" style="margin-bottom: 10px;">
-        <label for="fPreset">一键套用合规免费平台模板（欧美 / 本机开源）</label>
+        <label for="fPreset">一键套用合规免费平台模板（欧美 / 加拿大 / 本机开源）</label>
         <select id="fPreset"></select>
       </div>
 
@@ -572,9 +584,13 @@
         <div class="field">
           <label for="fModel">上游模型 ID *</label>
           <div class="inline-row">
-            <input type="text" id="fModel" placeholder="例如 gemini-3.5-flash-lite" />
+            <input type="text" id="fModel" placeholder="例如 gemini-4-hydrogen" />
             <button id="fetchModelsBtn" type="button" class="btn-sm" style="white-space: nowrap;">🔍 拉取模型</button>
           </div>
+          <label class="checkbox-row" style="margin-top: 6px; font-size: 12px;">
+            <input type="checkbox" id="fExcludeCnModels" checked />
+            <span>拉取模型时默认隐藏国内模型（防误选）</span>
+          </label>
         </div>
       </div>
 
@@ -649,10 +665,10 @@
         <button id="closeGoogleModalBtn" class="btn-sm">关闭</button>
       </div>
       <div class="tip-box">
-        粘贴 <b>1 个</b> Google AI Studio 免费 API Key，自动为你建好 7 条独立模型渠道并配齐参考上限：<br />
-        • <b>P1 核心主力（同级轮询）</b>：<code>gemini-3.5-flash-lite</code>（500次/天）+ <code>gemini-3.1-flash-lite</code>（500次/天）<br />
-        • <b>P2 备用梯队</b>：<code>gemini-4-hydrogen</code>、<code>gemini-3.8-flash</code>、<code>gemini-3.6-flash</code>、<code>gemini-3-flash-preview</code>、<code>gemini-2.5-flash-lite</code>（各 20次/天）<br />
-        合计 <b>1,100 次/天</b>，25万 TPM 轻松扛住超长提示词！
+        粘贴 <b>1 个</b> Google AI Studio 免费 API Key，自动为你建好 7 条独立模型渠道并按高质量优先分层：<br />
+        • <b>P1 高质量守流程主力（同级轮询）</b>：<code>gemini-4-hydrogen</code>、<code>gemini-3.8-flash</code>、<code>gemini-3.6-flash</code>、<code>gemini-3-flash-preview</code>（各 20次/天）<br />
+        • <b>P2 高额度备用梯队</b>：<code>gemini-3.5-flash-lite</code>（500次/天）、<code>gemini-3.1-flash-lite</code>（500次/天）、<code>gemini-2.5-flash-lite</code>（20次/天）<br />
+        合计 <b>1,100 次/天</b>，正代强模型优先跑复杂流程，高额度 Lite 自动兜底！
       </div>
       <div class="portal-links" style="margin-bottom: 12px;">
         <a class="link-btn primary" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">🔑 去申请 Google 免费 Key</a>
@@ -780,8 +796,28 @@
         }
       }
 
-      function initTokenFromHash() {
+      async function initTokenFromHash() {
         const hash = window.location.hash || "";
+        const bm = hash.match(/bootstrap=([^&]+)/);
+        if (bm && bm[1]) {
+          const code = decodeURIComponent(bm[1]);
+          history.replaceState(null, "", window.location.pathname);
+          try {
+            const resp = await fetch("/api/admin/bootstrap", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ code }),
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (resp.ok && data.admin_token) {
+              adminToken = data.admin_token;
+              sessionStorage.setItem("fgw_admin_token", adminToken);
+              return;
+            }
+          } catch (e) {}
+          adminToken = sessionStorage.getItem("fgw_admin_token") || "";
+          return;
+        }
         const m = hash.match(/token=([^&]+)/);
         if (m && m[1]) {
           adminToken = decodeURIComponent(m[1]);
@@ -839,7 +875,22 @@
         return String(n);
       }
 
+      function isSafeHttpUrl(href) {
+        try {
+          const u = new URL(String(href || ""));
+          return u.protocol === "https:" || u.protocol === "http:";
+        } catch (e) {
+          return false;
+        }
+      }
+
       function makeSafeLink(href, label, isPrimary) {
+        if (!isSafeHttpUrl(href)) {
+          const sp = document.createElement("span");
+          sp.className = "muted";
+          sp.textContent = label;
+          return sp;
+        }
         const a = document.createElement("a");
         a.className = "link-btn" + (isPrimary ? " primary" : "");
         a.textContent = label;
@@ -857,15 +908,22 @@
       }
 
       function detectPortalId(baseUrl, provider) {
-        const u = (baseUrl || "").toLowerCase();
+        let host = "";
+        let port = "";
+        try {
+          const parsed = new URL(String(baseUrl || ""));
+          host = (parsed.hostname || "").toLowerCase();
+          port = parsed.port || "";
+        } catch (e) {}
         const p = (provider || "").toLowerCase();
-        if (u.includes("generativelanguage.googleapis.com") || p.startsWith("google")) return "google_ai_studio";
-        if (u.includes("api.cloudflare.com") || p.startsWith("cloudflare")) return "cloudflare";
-        if (u.includes("integrate.api.nvidia.com") || p.startsWith("nvidia")) return "nvidia_nim";
-        if (u.includes("openrouter.ai") || p.startsWith("openrouter")) return "openrouter";
-        if (u.includes("api.groq.com") || p.startsWith("groq")) return "groq";
-        if (u.includes("api.sambanova.ai") || p.startsWith("sambanova")) return "sambanova";
-        if (u.includes("11434") || p.startsWith("ollama")) return "ollama";
+        if (host === "generativelanguage.googleapis.com" || p.startsWith("google")) return "google_ai_studio";
+        if (host === "api.cloudflare.com" || p.startsWith("cloudflare")) return "cloudflare";
+        if (host === "integrate.api.nvidia.com" || p.startsWith("nvidia")) return "nvidia_nim";
+        if (host === "api.cohere.ai" || host.endsWith(".cohere.ai") || host === "api.cohere.com" || host.endsWith(".cohere.com") || p.startsWith("cohere")) return "cohere";
+        if (host === "openrouter.ai" || host.endsWith(".openrouter.ai") || p.startsWith("openrouter")) return "openrouter";
+        if (host === "api.groq.com" || p.startsWith("groq")) return "groq";
+        if (host === "api.sambanova.ai" || p.startsWith("sambanova")) return "sambanova";
+        if (((host === "127.0.0.1" || host === "localhost" || host === "::1") && port === "11434") || p.startsWith("ollama")) return "ollama";
         return "";
       }
 
@@ -928,6 +986,8 @@
 
         if (!settingsDirty) {
           $("sMaxHist").value = st.max_history_messages;
+          $("sMaxTemp").value = (st.max_temperature !== undefined && st.max_temperature !== null) ? st.max_temperature : 0.5;
+          $("sContextGuard").checked = (st.enable_context_guard !== undefined) ? !!st.enable_context_guard : true;
           $("sProxy").value = st.default_proxy || "";
           $("sTimeout").value = st.request_timeout;
           $("sCd429").value = st.cooldown_429_seconds;
@@ -985,7 +1045,7 @@
 
           const pid = detectPortalId(ch.base_url, ch.provider);
           const portal = portals.find((x) => x.id === pid);
-          if (portal && portal.quota_url) {
+          if (portal && portal.quota_url && isSafeHttpUrl(portal.quota_url)) {
             const subLink = document.createElement("a");
             subLink.href = portal.quota_url;
             subLink.target = "_blank";
@@ -1245,7 +1305,8 @@
           row.appendChild(t);
 
           const ev = document.createElement("span");
-          ev.className = "log-" + (item.level || "info");
+          const safeLevel = ["info", "success", "warning", "error"].includes(item.level) ? item.level : "info";
+          ev.className = "log-" + safeLevel;
           ev.textContent = "[" + item.event + "]";
           row.appendChild(ev);
 
@@ -1319,12 +1380,14 @@
         }
       }
 
+      let fetchedFilteredCnCount = 0;
       function renderFetchedModelsList(filterText) {
         const sel = $("fetchedModelsSelect");
         sel.textContent = "";
         const kw = (filterText || "").trim().toLowerCase();
         const filtered = kw ? fetchedModelsCache.filter((m) => m.toLowerCase().includes(kw)) : fetchedModelsCache;
-        $("modelCountLabel").textContent = "匹配 " + filtered.length + " / " + fetchedModelsCache.length + " 个";
+        const hiddenTxt = fetchedFilteredCnCount > 0 ? ("（已隐藏 " + fetchedFilteredCnCount + " 个国内模型）") : "";
+        $("modelCountLabel").textContent = "匹配 " + filtered.length + " / " + fetchedModelsCache.length + " 个" + hiddenTxt;
         for (const m of filtered) {
           const opt = document.createElement("option");
           opt.value = m;
@@ -1421,6 +1484,8 @@
         const clone = !!isCloneMode && !!ch;
         editingChannelId = (ch && !clone) ? ch.id : "";
         fetchedModelsCache = [];
+        fetchedFilteredCnCount = 0;
+        $("fExcludeCnModels").checked = true;
         $("modelPickerBox").classList.add("hidden");
         $("modelFilterInput").value = "";
 
@@ -1720,9 +1785,9 @@
       });
 
       $("fCfAccountId").addEventListener("input", () => {
-        const acc = $("fCfAccountId").value.trim();
+        const acc = $("fCfAccountId").value.trim().replace(/[^0-9A-Za-z_-]/g, "");
         if (acc) {
-          $("fBaseUrl").value = "https://api.cloudflare.com/client/v4/accounts/" + acc + "/ai/v1";
+          $("fBaseUrl").value = "https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(acc) + "/ai/v1";
         } else {
           $("fBaseUrl").value = "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1";
         }
@@ -1742,9 +1807,11 @@
               api_key: (editingChannelId && !keyInput) ? "__KEEP__" : keyInput,
               use_proxy: $("fUseProxy").checked,
               proxy_url: $("fProxyUrl").value.trim(),
+              exclude_cn_models: $("fExcludeCnModels").checked,
             }),
           });
           fetchedModelsCache = r.models || [];
+          fetchedFilteredCnCount = Number(r.filtered_cn_count || 0);
           $("modelPickerBox").classList.remove("hidden");
           $("modelFilterInput").value = "";
           renderFetchedModelsList("");
@@ -1756,6 +1823,12 @@
           $("fetchModelsBtn").textContent = "🔍 拉取模型";
         }
       };
+
+      $("fExcludeCnModels").addEventListener("change", () => {
+        if (!$("modelPickerBox").classList.contains("hidden")) {
+          $("fetchModelsBtn").click();
+        }
+      });
 
       $("modelFilterInput").addEventListener("input", () => {
         renderFetchedModelsList($("modelFilterInput").value);
@@ -1778,6 +1851,7 @@
         try {
           await loadState();
           sessionStorage.setItem("fgw_admin_token", adminToken);
+          $("adminTokenInput").value = "";
           startPolling();
         } catch (e) {
           $("authErr").textContent = "口令校验失败，请核对启动窗口中的 Admin Token";
@@ -1854,7 +1928,7 @@
         }
       };
 
-      for (const id of ["sMaxHist", "sProxy", "sTimeout", "sCd429", "sCdAuth", "sMaxRetry", "sRequireKey"]) {
+      for (const id of ["sMaxHist", "sMaxTemp", "sContextGuard", "sProxy", "sTimeout", "sCd429", "sCdAuth", "sMaxRetry", "sRequireKey"]) {
         $(id).addEventListener("input", () => { settingsDirty = true; });
         $(id).addEventListener("change", () => { settingsDirty = true; });
       }
@@ -1862,6 +1936,8 @@
       async function saveGlobalSettings(regenKey) {
         const payload = {
           max_history_messages: Number($("sMaxHist").value) || 0,
+          max_temperature: Number($("sMaxTemp").value) || 0,
+          enable_context_guard: $("sContextGuard").checked,
           default_proxy: $("sProxy").value.trim(),
           request_timeout: Number($("sTimeout").value) || 90,
           cooldown_429_seconds: Number($("sCd429").value) || 65,
@@ -1889,12 +1965,13 @@
         saveGlobalSettings(true);
       };
 
-      initTokenFromHash();
-      if (adminToken) {
-        loadState().then(startPolling).catch(() => {});
-      } else {
-        showAuthScreen("");
-      }
+      initTokenFromHash().then(() => {
+        if (adminToken) {
+          loadState().then(startPolling).catch(() => {});
+        } else {
+          showAuthScreen("");
+        }
+      });
     })();
   </script>
 </body>

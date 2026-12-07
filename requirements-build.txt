@@ -1,1 +1,18 @@
+# Direct build dependencies
 pyinstaller==6.22.2
+pywebview==6.2.1; sys_platform == "win32"
+pythonnet==3.2.1; sys_platform == "win32"
+
+# Pinned transitive dependencies (prevents floating supply-chain drift during CI/local builds)
+altgraph==0.17.5
+packaging==26.3
+pyinstaller-hooks-contrib==2026.7
+setuptools==84.0.0
+pefile==2024.8.26; sys_platform == "win32"
+pywin32-ctypes==0.2.3; sys_platform == "win32"
+clr_loader==0.3.1; sys_platform == "win32"
+cffi==2.1.1; sys_platform == "win32"
+pycparser==3.0; sys_platform == "win32"
+bottle==0.13.5; sys_platform == "win32"
+proxy_tools==0.1.0; sys_platform == "win32"
+typing_extensions==4.16.0; sys_platform == "win32"

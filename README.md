@@ -1,12 +1,15 @@
 # Free AI Gateway
 
-本地 OpenAI 兼容 API 网关，支持多渠道优先级、同级轮询、故障切换、流式回复和用量统计。当前版本 **v1.3.2**，MIT 许可。网关源码仅使用 Python 标准库，管理页面不使用外部 CDN。
+本地 OpenAI 兼容 API 网关（Windows 原生桌面软件版 + 系统托盘常驻），支持多渠道优先级、同级轮询、故障切换、长对话防重聊与守流程强化、在线拉取模型默认过滤国内模型、流式回复和用量统计。当前版本 **v1.5.1**，MIT 许可。核心网关仅使用 Python 标准库，管理页面不使用外部 CDN。
 
-## Windows 下载与启动
+## Windows 桌面版下载与启动
 
-从 [最新 Release](https://github.com/Jovan-Fu/free_ai_gateway/releases/latest) 下载 `FreeAIGateway-v1.3.2-Windows.zip`，完整解压后打开 `FreeAIGateway-v1.3.2` 文件夹，双击其中的 EXE，无需安装 Python。请保留同级的 `_internal` 文件夹，不能只复制 EXE。
+从 [最新 Release](https://github.com/Jovan-Fu/free_ai_gateway/releases/latest) 下载 `FreeAIGateway-v1.5.1-Windows.zip`，完整解压后打开 `FreeAIGateway-v1.5.1` 文件夹，双击 `FreeAIGateway-v1.5.1.exe`，无需安装 Python。请保留同级的 `_internal` 文件夹，不能只复制 EXE。
 
-启动后浏览器打开本地管理页面 `http://127.0.0.1:18080/`。请保持控制台运行。`config.json` 和 `usage_stats.json` 保存在 EXE 同级目录，管理页面和运行依赖位于 `_internal` 中。目录版直接使用这些文件，启动时不再将整个程序解压到系统临时目录，也没有使用 UPX。
+- **无黑框 + 独立原生窗口**：双击直接打开独立软件窗口（内嵌系统 Edge WebView2 内核），不再混在浏览器海量标签页里。
+- **点 `×` 收起到右下角系统托盘（防误关）**：点击窗口右上角 `×` 只是收起界面，网关继续在右下角蓝青闪电托盘图标里后台运行；点击/双击托盘图标随时重新打开，右键托盘提供「显示主窗口 / 复制 API 地址 / 复制 Key / 重置冷却 / 打开配置目录 / 退出（带二次确认）」。
+- **单实例防双开**：程序已在托盘运行时，再次双击 EXE 会自动把已有主窗口唤到最前面，不会报端口占用。
+- `config.json` 和 `usage_stats.json` 保存在 EXE 同级目录，管理页面和运行依赖位于 `_internal` 中，启动时不自解压到系统临时目录。
 
 1. 在管理页面添加渠道并填写自己的平台 API Key，使用“测试”检查连通性。
 2. 在聊天软件中设置 Base URL 为 `http://127.0.0.1:18080/v1`。
@@ -22,9 +25,11 @@
 
 管理页面支持合并导入、覆盖导入与导出配置。默认导出移除秘密值；选择包含明文 Key 的导出文件只用于个人备份。导入前必须成功保存 `config.json.bak`，否则取消操作。配置与备份是明文文件，不要上传或分享。
 
-## 安全行为
+## 安全与长对话行为
 
 - 固定监听 `127.0.0.1`，接口与管理口令分开验证，检查本机 Host/Origin。
+- **在线拉取模型默认隐藏国内模型**（覆盖 DeepSeek / Qwen / GLM / Kimi / MiniMax / Baichuan / Yi / Ernie / Hunyuan / Doubao / InternLM 等厂商命名空间与模型族），避免在聚合或托管平台误选国内权重或触发国内转发。
+- **长流程对话优化**：默认不裁剪历史消息（`max_history_messages = 0`），内置可开关的「防重聊与严守流程强化锚点」（`enable_context_guard = true`）与「温度上限钳制」（`max_temperature = 0.5`），并将高质量正代模型（Google 4 Hydrogen / 3.8 / 3.6 / 3 Flash、NVIDIA Llama 3.3 70B / Llama 4 Maverick、加拿大 Cohere Command A）设为 P1 主力、Flash Lite 设为 P2 备用、OpenRouter 聚合转发默认停用。
 - 日志与错误过滤已配置的秘密值，包括请求进行中被替换的旧 Key。
 - 拒绝跨域、跨端口及 HTTPS 降级重定向；实际连接固定到校验过的 IP，TLS 校验原始域名。
 - 远程上游使用 HTTPS；显式本机地址允许 HTTP，便于接入 Ollama 等本地服务。
@@ -36,16 +41,16 @@
 
 ## 源码运行与本地构建
 
-源码运行：在 Python 3.9+ 环境运行 `python gateway.py`，或双击 `run.bat`。无 Python 时，批处理脚本会从 python.org 下载嵌入式运行包。
+源码运行：双击 `run.bat`（自动通过 `pythonw.exe` 无黑框启动桌面托盘版；若本机已安装 `pywebview` 则启用内嵌原生窗口，否则自动以独立 App 窗口/浏览器打开）。如需命令行黑框日志模式，可运行 `python gateway.py` 或 `run.bat --console`。
 
-Windows 打包：安装构建依赖后双击 `build_exe.bat`，或运行：
+Windows 桌面版打包：安装构建依赖后双击 `build_exe.bat`，或运行：
 
 ```powershell
 python -m pip install -r requirements-build.txt
 python -m unittest discover -s tests -v
-python -m PyInstaller --noconfirm --clean --onedir --noupx --console --icon app.ico --add-data "admin_ui.html;." --name FreeAIGateway-v1.3.2 gateway.py
-python scripts/smoke_binary.py dist/FreeAIGateway-v1.3.2.exe --version 1.3.2
-python scripts/package_release.py --version 1.3.2 --platform Windows
+python -m PyInstaller --noconfirm --clean --onedir --noupx --windowed --icon app.ico --add-data "admin_ui.html;." --add-data "app.ico;." --hidden-import clr --hidden-import pythonnet --collect-all webview --collect-all pythonnet --name FreeAIGateway-v1.5.1 desktop_app.py
+python scripts/smoke_binary.py dist/FreeAIGateway-v1.5.1/FreeAIGateway-v1.5.1.exe --version 1.5.1 --expect-onedir
+python scripts/package_release.py --version 1.5.1 --platform Windows
 ```
 
 ## GitHub Actions 发布

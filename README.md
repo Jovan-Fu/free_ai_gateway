@@ -1,10 +1,10 @@
 # Free AI Gateway
 
-本地 OpenAI 兼容 API 网关（Windows 原生桌面软件版 + 系统托盘常驻），支持多渠道优先级、同级轮询、故障切换、长对话防重聊与守流程强化、在线拉取模型默认过滤国内模型、流式回复和用量统计。当前版本 **v1.5.1**，MIT 许可。核心网关仅使用 Python 标准库，管理页面不使用外部 CDN。
+本地 OpenAI 兼容 API 网关（Windows 原生桌面软件版 + 系统托盘常驻），支持多渠道优先级、同级轮询、故障切换、长对话防重聊与守流程强化、在线拉取模型默认过滤国内模型、流式回复和用量统计。当前版本 **v1.5.2**，MIT 许可。核心网关仅使用 Python 标准库，管理页面不使用外部 CDN。
 
 ## Windows 桌面版下载与启动
 
-从 [最新 Release](https://github.com/Jovan-Fu/free_ai_gateway/releases/latest) 下载 `FreeAIGateway-v1.5.1-Windows.zip`，完整解压后打开 `FreeAIGateway-v1.5.1` 文件夹，双击 `FreeAIGateway-v1.5.1.exe`，无需安装 Python。请保留同级的 `_internal` 文件夹，不能只复制 EXE。
+从 [最新 Release](https://github.com/Jovan-Fu/free_ai_gateway/releases/latest) 下载 `FreeAIGateway-v1.5.2-Windows.zip`，完整解压后打开 `FreeAIGateway-v1.5.2` 文件夹，双击 `FreeAIGateway-v1.5.2.exe`，无需安装 Python。请保留同级的 `_internal` 文件夹，不能只复制 EXE。
 
 - **无黑框 + 独立原生窗口**：双击直接打开独立软件窗口（内嵌系统 Edge WebView2 内核），不再混在浏览器海量标签页里。
 - **点 `×` 收起到右下角系统托盘（防误关）**：点击窗口右上角 `×` 只是收起界面，网关继续在右下角蓝青闪电托盘图标里后台运行；点击/双击托盘图标随时重新打开，右键托盘提供「显示主窗口 / 复制 API 地址 / 复制 Key / 重置冷却 / 打开配置目录 / 退出（带二次确认）」。
@@ -29,7 +29,7 @@
 
 - 固定监听 `127.0.0.1`，接口与管理口令分开验证，检查本机 Host/Origin。
 - **在线拉取模型默认隐藏国内模型**（覆盖 DeepSeek / Qwen / GLM / Kimi / MiniMax / Baichuan / Yi / Ernie / Hunyuan / Doubao / InternLM 等厂商命名空间与模型族），避免在聚合或托管平台误选国内权重或触发国内转发。
-- **长流程对话优化**：默认不裁剪历史消息（`max_history_messages = 0`），内置可开关的「防重聊与严守流程强化锚点」（`enable_context_guard = true`）与「温度上限钳制」（`max_temperature = 0.5`），并将高质量正代模型（Google 4 Hydrogen / 3.8 / 3.6 / 3 Flash、NVIDIA Llama 3.3 70B / Llama 4 Maverick、加拿大 Cohere Command A）设为 P1 主力、Flash Lite 设为 P2 备用、OpenRouter 聚合转发默认停用。
+- **长流程对话优化**：默认不裁剪历史消息（`max_history_messages = 0`），内置可开关的「防重聊与严守流程强化锚点」（`enable_context_guard = true`）、「温度上限钳制」（`max_temperature = 0.5`）与「自动剥离 `reasoning_effort` 参数」（`strip_reasoning_effort = true`，解决 Cohere 422 / Cloudflare 400 / NVIDIA 万亿模型思考超时），支持 **Google 免费 7 模型** 与 **NVIDIA NIM 欧美 6 模型（1M 上下文，每模型独立 ~40 RPM）** 一键导入，并将高质量模型设为 P1 主力、Flash Lite 设为 P2 备用、OpenRouter 聚合转发默认停用。
 - 日志与错误过滤已配置的秘密值，包括请求进行中被替换的旧 Key。
 - 拒绝跨域、跨端口及 HTTPS 降级重定向；实际连接固定到校验过的 IP，TLS 校验原始域名。
 - 远程上游使用 HTTPS；显式本机地址允许 HTTP，便于接入 Ollama 等本地服务。
@@ -48,9 +48,9 @@ Windows 桌面版打包：安装构建依赖后双击 `build_exe.bat`，或运�
 ```powershell
 python -m pip install -r requirements-build.txt
 python -m unittest discover -s tests -v
-python -m PyInstaller --noconfirm --clean --onedir --noupx --windowed --icon app.ico --add-data "admin_ui.html;." --add-data "app.ico;." --hidden-import clr --hidden-import pythonnet --collect-all webview --collect-all pythonnet --name FreeAIGateway-v1.5.1 desktop_app.py
-python scripts/smoke_binary.py dist/FreeAIGateway-v1.5.1/FreeAIGateway-v1.5.1.exe --version 1.5.1 --expect-onedir
-python scripts/package_release.py --version 1.5.1 --platform Windows
+python -m PyInstaller --noconfirm --clean --onedir --noupx --windowed --icon app.ico --add-data "admin_ui.html;." --add-data "app.ico;." --hidden-import clr --hidden-import pythonnet --collect-all webview --collect-all pythonnet --name FreeAIGateway-v1.5.2 desktop_app.py
+python scripts/smoke_binary.py dist/FreeAIGateway-v1.5.2/FreeAIGateway-v1.5.2.exe --version 1.5.2 --expect-onedir
+python scripts/package_release.py --version 1.5.2 --platform Windows
 ```
 
 ## GitHub Actions 发布

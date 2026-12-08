@@ -367,11 +367,12 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(defaults['max_history_messages'], 0)
         self.assertEqual(defaults['max_temperature'], 0.5)
         self.assertTrue(defaults['enable_context_guard'])
+        self.assertTrue(defaults['strip_reasoning_effort'])
         by_model = {c['model']: c for c in defaults['channels']}
         self.assertEqual(by_model['gemini-4-hydrogen']['priority'], 1)
         self.assertEqual(by_model['gemini-3.8-flash']['priority'], 1)
-        self.assertEqual(by_model['meta/llama-3.3-70b-instruct']['priority'], 1)
-        self.assertEqual(by_model['command-a-03-2025']['priority'], 1)
+        self.assertEqual(by_model['nvidia/nemotron-3.5-super-vl-120b-a12b']['priority'], 1)
+        self.assertEqual(by_model['command-a-plus-05-2026']['priority'], 1)
         self.assertEqual(by_model['gemini-3.5-flash-lite']['priority'], 2)
         self.assertEqual(by_model['gemini-3.1-flash-lite']['priority'], 2)
         self.assertFalse(by_model['openrouter/free']['enabled'])
@@ -421,6 +422,81 @@ class SecurityTests(unittest.TestCase):
         self.assertTrue(ok_imp)
         self.assertEqual(self.state.config['max_temperature'], 0.35)
         self.assertFalse(self.state.config['enable_context_guard'])
+
+    def test_v152_nvidia_bundle_import_and_multi_account_isolation(self):
+        self.state.config['channels'] = []
+        ok1, msg1 = self.state.batch_import_nvidia_bundle('synthetic-nvidia-key-1')
+        self.assertTrue(ok1, msg1)
+        self.assertEqual(len(self.state.config['channels']), len(g.NVIDIA_FREE_BUNDLE))
+        by_m = {c['model']: c for c in self.state.config['channels']}
+        self.assertEqual(by_m['nvidia/nemotron-3.5-super-vl-120b-a12b']['priority'], 1)
+        self.assertEqual(by_m['mistralai/mistral-large-4-1t-a52b']['priority'], 1)
+        self.assertEqual(by_m['nvidia/nemotron-3.5-lightning-30b-a3b']['priority'], 2)
+        self.assertEqual(by_m['nvidia/nemotron-3.5-super-vl-120b-a12b']['rpm_limit'], 40)
+
+        # Second account must NOT overwrite first account's key
+        ok2, _ = self.state.batch_import_nvidia_bundle('synthetic-nvidia-key-2', account_tag='号2')
+        self.assertTrue(ok2)
+        self.assertEqual(len(self.state.config['channels']), len(g.NVIDIA_FREE_BUNDLE) * 2)
+        acc1_keys = {c['api_key'] for c in self.state.config['channels'] if '[号2]' not in c['name']}
+        acc2_keys = {c['api_key'] for c in self.state.config['channels'] if '[号2]' in c['name']}
+        self.assertEqual(acc1_keys, {'synthetic-nvidia-key-1'})
+        self.assertEqual(acc2_keys, {'synthetic-nvidia-key-2'})
+
+        # Reuse key from existing channel ID works
+        first_id = self.state.config['channels'][0]['id']
+        ok3, _ = self.state.batch_import_nvidia_bundle('', account_tag='复用', reuse_key_from_channel_id=first_id)
+        self.assertTrue(ok3)
+        reused_keys = {c['api_key'] for c in self.state.config['channels'] if '[复用]' in c['name']}
+        self.assertEqual(reused_keys, {'synthetic-nvidia-key-1'})
+
+    def test_v152_strip_reasoning_effort_and_422_retry(self):
+        # 1. Proactive stripping when enabled
+        out, _ = g.clean_openai_payload(
+            {'model': 'auto', 'reasoning_effort': 'medium', 'messages': [{'role': 'user', 'content': 'hi'}]},
+            'command-a-03-2025',
+            0,
+            strip_reasoning_effort=True,
+        )
+        self.assertNotIn('reasoning_effort', out)
+
+        # 2. Settings & export/import roundtrip
+        ok, _ = self.state.update_settings({'strip_reasoning_effort': False})
+        self.assertTrue(ok)
+        self.assertFalse(self.state.get_public_config_snapshot()['strip_reasoning_effort'])
+        bundle = self.state.export_config_bundle(include_keys=False)
+        self.assertFalse(bundle['settings']['strip_reasoning_effort'])
+        self.state.update_settings({'strip_reasoning_effort': True})
+        with mock.patch.object(g.socket, 'getaddrinfo', return_value=addresses('8.8.8.8')):
+            self.assertTrue(self.state.import_config_bundle(bundle, mode='merge', import_settings=True)[0])
+        self.assertFalse(self.state.config['strip_reasoning_effort'])
+
+        # 3. Even with strip_reasoning_effort=False, 422 on reasoning_effort triggers clean auto-retry
+        seen_payloads = []
+        class FakeOKResp:
+            def read(self, n=-1):
+                return b'{"choices":[{"message":{"role":"assistant","content":"OK"}}]}'
+            def close(self):
+                pass
+        def fake_upstream(ch, payload, timeout, proxy):
+            seen_payloads.append(dict(payload))
+            if 'reasoning_effort' in payload:
+                return 422, {}, "unprocessable entity: reasoning_effort 'medium' is unsupported", 0
+            return 200, {'content-type': 'application/json'}, FakeOKResp(), 0
+
+        server = g.ThreadingHTTPServer(('127.0.0.1', 0), g.make_handler_class(self.state))
+        with running(server), mock.patch.object(g, 'open_upstream_request', side_effect=fake_upstream):
+            code, body = self.request(
+                server,
+                '/v1/chat/completions',
+                json.dumps({'model': 'ch_test', 'reasoning_effort': 'medium', 'messages': [{'role': 'user', 'content': 'hi'}]}),
+                {'Authorization': 'Bearer gateway-test-only'},
+            )
+        self.assertEqual(code, 200)
+        self.assertEqual(len(seen_payloads), 2)
+        self.assertIn('reasoning_effort', seen_payloads[0])
+        self.assertNotIn('reasoning_effort', seen_payloads[1])
+        self.assertEqual(json.loads(body)['choices'][0]['message']['content'], 'OK')
 
     def test_v140_cn_model_filter_default_and_zero_false_positives(self):
         cn_models = [

@@ -1,3 +1,26 @@
+# Free AI Gateway v1.5.2（Cohere/NVIDIA 深度兼容修复 + NVIDIA 6 模型一键导入 + macOS 构建修复）
+
+## 本次主要更新
+
+### 1. 彻底解决 Cohere 422、Cloudflare 400 与 NVIDIA 大模型 90 秒超时
+- **新增「自动剥离 `reasoning_effort` 参数」开关**（`strip_reasoning_effort`，默认开启，支持持久化与配置导入/导出）：
+  - 自动剥离聊天插件默认附加的 `reasoning_effort: "medium"`，彻底解决 Cohere 兼容接口 `HTTP 422 Unprocessable Entity` 报错、Cloudflare `HTTP 400` 校验报错，以及 NVIDIA 万亿参数模型长时间隐藏思考导致的 `90s` 读取超时；
+  - 即使手动关闭该开关，网关遇到任意上游返回 `400/422` 提示不支持 `reasoning_effort` 时也会自动剥离并重试一次。
+
+### 2. 新增「⚡ 一键导入 NVIDIA NIM 免费 6 模型」+ 更新在线预设
+- 后台新增与 Google 一键导入同款的 **NVIDIA 6 模型一键导入弹窗**（支持多账号标签隔离与自动复用已保存的 `nvapi-` Key），一键导入当前实测在线、每模型独立限流约 `40 RPM`、无总余额扣点的 6 款纯欧美长上下文大模型：
+  - **P1（1M 上下文主力）**：`nvidia/nemotron-3.5-super-vl-120b-a12b`（响应快）、`mistralai/mistral-large-4-1t-a52b`（法国 1T 旗舰）、`nvidia/nemotron-3-ultra-550b-a55b`、`thinkingmachines/inkling-2-small`；
+  - **P2（极速 30B 备用）**：`nvidia/nemotron-3.5-lightning-30b-a3b`、`nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`。
+- 替换旧预设中已 410 下线的 `meta/llama-3.3-70b-instruct`，并补全加拿大 Cohere 最新官方预设：`command-a-plus-05-2026`、`command-a-03-2025`、`command-a-reasoning-08-2025`。
+
+### 3. 修复 macOS 云端构建兼容性
+- 将 `desktop_app.py` 中的 Windows 专属 `ctypes.wintypes` 导入移入 `if os.name == "nt":` 分支并修正类型注解，修复 macOS 运行测试与打包时的 `ValueError: _type_ 'v' not supported`。
+
+## 使用与升级
+- 下载 `FreeAIGateway-v1.5.2-Windows.zip` 完整解压（保留 `_internal` 目录），复制旧版 `config.json` 到同级目录双击启动即可（旧配置会自动开启 `strip_reasoning_effort` 兼容开关）。
+
+---
+
 # Free AI Gateway v1.5.1（全量应用安全加固 + 便携启动修复）
 
 ## 本次主要更新

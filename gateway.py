@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Free AI Gateway v1.5.1 - 极简透明本地多免费 Key 轮询与故障转移网关
+Free AI Gateway v1.5.2 - 极简透明本地多免费 Key 轮询与故障转移网关
 特点：
 - 100% Python 官方标准库，零第三方依赖，源码透明可审，支持 PyInstaller 打包分发
 - 仅监听本机 127.0.0.1，防公网暴露、防 SSRF、防 DNS Rebinding、防 CSRF、密钥自动脱敏
@@ -59,7 +59,7 @@ def configure_console_output():
             stream.reconfigure(encoding="utf-8", errors="replace")
 
 
-APP_VERSION = "1.5.1"
+APP_VERSION = "1.5.2"
 BASE_DIR, RESOURCE_DIR = get_runtime_dirs()
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 USAGE_PATH = os.path.join(BASE_DIR, "usage_stats.json")
@@ -239,8 +239,8 @@ PROVIDER_PORTALS = [
         "id": "nvidia_nim",
         "name": "NVIDIA NIM (build.nvidia.com)",
         "region": "美国英伟达",
-        "badge": "约 40 RPM · 128K~1M 长上下文主力",
-        "summary": "免绑卡原型测试免费，托管在英伟达海外 GPU 集群。推荐选 meta/llama-3.3-70b-instruct 或 meta/llama-4-maverick 等欧美大模型分担长流程对话。",
+        "badge": "每模型独立约 40 RPM · 1M 长上下文主力",
+        "summary": "免绑卡原型测试免费（无总余额扣点、按模型独立限流约 40 RPM），托管在英伟达海外 GPU 集群。支持一键导入 Nemotron 3.5 Super 120B / Mistral Large 4 1T / Nemotron 3 Ultra 550B 等 6 款欧美 1M 上下文大模型。",
         "key_url": "https://build.nvidia.com/explore/discover",
         "key_label": "注册并获取免费 Key",
         "quota_url": "https://build.nvidia.com/models",
@@ -375,33 +375,77 @@ PROVIDER_PRESETS = [
         "use_proxy": True,
     },
     {
-        "provider": "nvidia_nim_llama",
+        "provider": "nvidia_nim_nemotron_super",
         "portal_id": "nvidia_nim",
-        "label": "NVIDIA NIM - Llama 3.3 70B (⭐P1 128K 长上下文 · ~40 RPM)",
+        "label": "NVIDIA NIM - Nemotron 3.5 Super 120B (⭐P1 1M 上下文 · 响应快)",
         "base_url": "https://integrate.api.nvidia.com/v1",
-        "model": "meta/llama-3.3-70b-instruct",
+        "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
         "priority": 1,
         "daily_limit": 0,
         "rpm_limit": 40,
         "use_proxy": True,
     },
     {
-        "provider": "nvidia_nim_llama4_maverick",
+        "provider": "nvidia_nim_mistral_large4",
         "portal_id": "nvidia_nim",
-        "label": "NVIDIA NIM - Llama 4 Maverick 400B MoE (⭐P1 1M 超长上下文)",
+        "label": "NVIDIA NIM - Mistral Large 4 1T (⭐P1 法国旗舰 · 1M 上下文)",
         "base_url": "https://integrate.api.nvidia.com/v1",
-        "model": "meta/llama-4-maverick-17b-128e-instruct",
+        "model": "mistralai/mistral-large-4-1t-a52b",
         "priority": 1,
         "daily_limit": 0,
         "rpm_limit": 40,
+        "use_proxy": True,
+    },
+    {
+        "provider": "nvidia_nim_nemotron_ultra",
+        "portal_id": "nvidia_nim",
+        "label": "NVIDIA NIM - Nemotron 3 Ultra 550B (⭐P1 旗舰 · 1M 上下文)",
+        "base_url": "https://integrate.api.nvidia.com/v1",
+        "model": "nvidia/nemotron-3-ultra-550b-a55b",
+        "priority": 1,
+        "daily_limit": 0,
+        "rpm_limit": 40,
+        "use_proxy": True,
+    },
+    {
+        "provider": "nvidia_nim_nemotron_lightning",
+        "portal_id": "nvidia_nim",
+        "label": "NVIDIA NIM - Nemotron 3.5 Lightning 30B (P2 极速 1M 上下文备用)",
+        "base_url": "https://integrate.api.nvidia.com/v1",
+        "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "priority": 2,
+        "daily_limit": 0,
+        "rpm_limit": 40,
+        "use_proxy": True,
+    },
+    {
+        "provider": "cohere_command_a_plus",
+        "portal_id": "cohere",
+        "label": "Cohere (加拿大) - Command A+ (⭐P1 最新旗舰 MoE · 月限1000共享)",
+        "base_url": "https://api.cohere.ai/compatibility/v1",
+        "model": "command-a-plus-05-2026",
+        "priority": 1,
+        "daily_limit": 30,
+        "rpm_limit": 20,
         "use_proxy": True,
     },
     {
         "provider": "cohere_command_a",
         "portal_id": "cohere",
-        "label": "Cohere (加拿大) - Command A (⭐P1 长流程强遵循 · 建议日限30次)",
+        "label": "Cohere (加拿大) - Command A (⭐P1 256K 强遵循 · 月限1000共享)",
         "base_url": "https://api.cohere.ai/compatibility/v1",
         "model": "command-a-03-2025",
+        "priority": 1,
+        "daily_limit": 30,
+        "rpm_limit": 20,
+        "use_proxy": True,
+    },
+    {
+        "provider": "cohere_command_a_reasoning",
+        "portal_id": "cohere",
+        "label": "Cohere (加拿大) - Command A Reasoning (P1 256K 推理 · 月限1000共享)",
+        "base_url": "https://api.cohere.ai/compatibility/v1",
+        "model": "command-a-reasoning-08-2025",
         "priority": 1,
         "daily_limit": 30,
         "rpm_limit": 20,
@@ -562,6 +606,17 @@ GOOGLE_FREE_BUNDLE = [
     ("Google - Gemini 3.5 Flash Lite", "gemini-3.5-flash-lite", 2, 500, 15),
     ("Google - Gemini 3.1 Flash Lite", "gemini-3.1-flash-lite", 2, 500, 15),
     ("Google - Gemini 2.5 Flash Lite", "gemini-2.5-flash-lite", 2, 20, 10),
+]
+
+# NVIDIA NIM 6 个实测在线欧美长上下文聊天模型一键导入清单（按模型独立限流 ~40 RPM，无总余额扣点）
+# P1: 1M 上下文旗舰主力（响应快的 120B MoE 排首位）；P2: 极速 30B 备用
+NVIDIA_FREE_BUNDLE = [
+    ("NVIDIA - Nemotron 3.5 Super 120B", "nvidia/nemotron-3.5-super-vl-120b-a12b", 1, 0, 40),
+    ("NVIDIA - Mistral Large 4 1T", "mistralai/mistral-large-4-1t-a52b", 1, 0, 40),
+    ("NVIDIA - Nemotron 3 Ultra 550B", "nvidia/nemotron-3-ultra-550b-a55b", 1, 0, 40),
+    ("NVIDIA - ThinkingMachines Inkling 2", "thinkingmachines/inkling-2-small", 1, 0, 40),
+    ("NVIDIA - Nemotron 3.5 Lightning 30B", "nvidia/nemotron-3.5-lightning-30b-a3b", 2, 0, 40),
+    ("NVIDIA - Nemotron 3 Nano Reasoning 30B", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", 2, 0, 40),
 ]
 
 # 拉取在线模型时默认过滤的中国大陆 AI 厂商命名空间与模型族规则（防止误选）
@@ -1246,12 +1301,16 @@ def clean_openai_payload(
     max_history: int,
     max_temperature: float = 0.0,
     enable_context_guard: bool = False,
+    strip_reasoning_effort: bool = False,
 ) -> tuple:
-    """清洗发往上游的 OpenAI 请求体：映射模型、剔除 null 字段、按需裁剪历史、防重聊强化与温度钳制"""
+    """清洗发往上游的 OpenAI 请求体：映射模型、剔除 null 字段、按需裁剪历史、防重聊强化、温度钳制与剥离不兼容推理参数"""
     out = {}
     for k, v in payload.items():
         if v is not None:
             out[k] = v
+
+    if strip_reasoning_effort:
+        out.pop("reasoning_effort", None)
 
     out["model"] = target_model
     trimmed_count = 0
@@ -1342,6 +1401,7 @@ class GatewayState:
             "max_history_messages": 0,
             "max_temperature": 0.5,
             "enable_context_guard": True,
+            "strip_reasoning_effort": True,
             "cooldown_429_seconds": 65,
             "cooldown_auth_seconds": 1800,
             "cooldown_error_seconds": 45,
@@ -1378,12 +1438,12 @@ class GatewayState:
                     "extra_headers": {},
                 },
                 {
-                    "id": "ch_nvidia_llama",
-                    "name": "NVIDIA NIM - Llama 3.3 70B (P1 长上下文)",
-                    "provider": "nvidia_nim_llama",
+                    "id": "ch_nvidia_nemotron_super",
+                    "name": "NVIDIA NIM - Nemotron 3.5 Super 120B (P1 1M 上下文)",
+                    "provider": "nvidia_nim_nemotron_super",
                     "base_url": "https://integrate.api.nvidia.com/v1",
                     "api_key": "",
-                    "model": "meta/llama-3.3-70b-instruct",
+                    "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
                     "priority": 1,
                     "daily_limit": 0,
                     "rpm_limit": 40,
@@ -1394,11 +1454,11 @@ class GatewayState:
                 },
                 {
                     "id": "ch_cohere_command_a",
-                    "name": "Cohere (加拿大) - Command A (P1 强遵循)",
-                    "provider": "cohere_command_a",
+                    "name": "Cohere (加拿大) - Command A+ (P1 强遵循)",
+                    "provider": "cohere_command_a_plus",
                     "base_url": "https://api.cohere.ai/compatibility/v1",
                     "api_key": "",
-                    "model": "command-a-03-2025",
+                    "model": "command-a-plus-05-2026",
                     "priority": 1,
                     "daily_limit": 30,
                     "rpm_limit": 20,
@@ -1708,6 +1768,7 @@ class GatewayState:
                 "max_history_messages": int(self.config.get("max_history_messages", 0)),
                 "max_temperature": round(float(self.config.get("max_temperature", 0.5)), 2),
                 "enable_context_guard": bool(self.config.get("enable_context_guard", True)),
+                "strip_reasoning_effort": bool(self.config.get("strip_reasoning_effort", True)),
                 "cooldown_429_seconds": int(self.config.get("cooldown_429_seconds", 65)),
                 "cooldown_auth_seconds": int(self.config.get("cooldown_auth_seconds", 1800)),
                 "cooldown_error_seconds": int(self.config.get("cooldown_error_seconds", 45)),
@@ -1759,6 +1820,9 @@ class GatewayState:
             )
             self.config["enable_context_guard"] = bool(
                 data.get("enable_context_guard", self.config.get("enable_context_guard", True))
+            )
+            self.config["strip_reasoning_effort"] = bool(
+                data.get("strip_reasoning_effort", self.config.get("strip_reasoning_effort", True))
             )
             self.config["cooldown_429_seconds"] = clamp_int(data.get("cooldown_429_seconds"), self.config["cooldown_429_seconds"], 5, 3600)
             self.config["cooldown_auth_seconds"] = clamp_int(data.get("cooldown_auth_seconds"), self.config["cooldown_auth_seconds"], 30, 86400)
@@ -1960,6 +2024,81 @@ class GatewayState:
             self.add_log("success", f"一键导入 Google 7 模型 {tag_msg}", detail=f"新增 {created} 条，更新 {updated} 条（合计约 1,100 次/天）")
             return True, f"导入成功！{tag_msg}新增 {created} 条、更新 {updated} 条 Google 免费模型（P1 正代高质量 80 次/天 + P2 高额度备用 1,020 次/天）"
 
+    def batch_import_nvidia_bundle(self, api_key: str, account_tag: str = "", reuse_key_from_channel_id: str = "") -> tuple:
+        """一键导入 NVIDIA NIM 6 个实测在线欧美长上下文大模型（每模型独立 ~40 RPM，支持多账号标签并存）"""
+        clean_key = str(api_key or "").replace("\r", "").replace("\n", "").strip()
+        tag = str(account_tag or "").strip()
+
+        nvidia_base = "https://integrate.api.nvidia.com/v1"
+        created = 0
+        updated = 0
+        with self.lock:
+            channels = self.config.get("channels", [])
+            if not clean_key and reuse_key_from_channel_id:
+                for ch in channels:
+                    if ch.get("id") == reuse_key_from_channel_id and ch.get("api_key"):
+                        clean_key = ch.get("api_key", "")
+                        break
+            if not clean_key:
+                return False, "请先粘贴你的 NVIDIA NIM API Key（nvapi-...），或选择复用已保存的 Key"
+
+            existing_diff_keys = {
+                ch.get("api_key", "")
+                for ch in channels
+                if ch.get("base_url", "").rstrip("/") == nvidia_base and ch.get("api_key") and ch.get("api_key") != clean_key
+            }
+            if not tag and existing_diff_keys:
+                tag = f"号{len(existing_diff_keys) + 1}"
+
+            for base_name, model, prio, daily_lim, rpm_lim in NVIDIA_FREE_BUNDLE:
+                display_name = (
+                    base_name.replace("NVIDIA - ", f"NVIDIA[{tag}] - ", 1)
+                    if tag
+                    else base_name
+                )
+                matched = None
+                for ch in channels:
+                    if ch.get("base_url", "").rstrip("/") != nvidia_base or ch.get("model") != model:
+                        continue
+                    ch_key = ch.get("api_key", "")
+                    if ch_key == clean_key or (not ch_key and not tag) or (tag and f"[{tag}]" in ch.get("name", "")):
+                        matched = ch
+                        break
+
+                if matched is not None:
+                    matched["name"] = display_name
+                    matched["api_key"] = clean_key
+                    matched["priority"] = prio
+                    matched["daily_limit"] = daily_lim
+                    matched["rpm_limit"] = rpm_lim
+                    matched["enabled"] = True
+                    st = self._ensure_stat(matched["id"])
+                    st["cooldown_until"] = 0.0
+                    st["cooldown_reason"] = ""
+                    updated += 1
+                else:
+                    channels.append({
+                        "id": "ch_" + secrets.token_hex(6),
+                        "name": display_name,
+                        "provider": "nvidia_nim",
+                        "base_url": nvidia_base,
+                        "api_key": clean_key,
+                        "model": model,
+                        "priority": prio,
+                        "daily_limit": daily_lim,
+                        "rpm_limit": rpm_lim,
+                        "enabled": True,
+                        "use_proxy": True,
+                        "proxy_url": "",
+                        "extra_headers": {},
+                    })
+                    created += 1
+
+            self._save_json_atomic(self.config_path, self.config)
+            tag_msg = f"[{tag}] " if tag else ""
+            self.add_log("success", f"一键导入 NVIDIA 6 模型 {tag_msg}", detail=f"新增 {created} 条，更新 {updated} 条（每模型独立 ~40 RPM）")
+            return True, f"导入成功！{tag_msg}新增 {created} 条、更新 {updated} 条 NVIDIA 欧美长上下文模型（P1 4条旗舰 + P2 2条极速备用，每模型独立 ~40 RPM）"
+
     def export_config_bundle(self, include_keys: bool = False, include_gateway_key: bool = False) -> dict:
         """
         导出配置备份/分享模板：
@@ -1974,6 +2113,7 @@ class GatewayState:
                 "max_history_messages": int(self.config.get("max_history_messages", 0)),
                 "max_temperature": round(float(self.config.get("max_temperature", 0.5)), 2),
                 "enable_context_guard": bool(self.config.get("enable_context_guard", True)),
+                "strip_reasoning_effort": bool(self.config.get("strip_reasoning_effort", True)),
                 "cooldown_429_seconds": int(self.config.get("cooldown_429_seconds", 65)),
                 "cooldown_auth_seconds": int(self.config.get("cooldown_auth_seconds", 1800)),
                 "cooldown_error_seconds": int(self.config.get("cooldown_error_seconds", 45)),
@@ -2089,6 +2229,8 @@ class GatewayState:
                     validated_settings["require_api_key"] = bool(raw_settings["require_api_key"])
                 if "enable_context_guard" in raw_settings:
                     validated_settings["enable_context_guard"] = bool(raw_settings["enable_context_guard"])
+                if "strip_reasoning_effort" in raw_settings:
+                    validated_settings["strip_reasoning_effort"] = bool(raw_settings["strip_reasoning_effort"])
                 if "max_temperature" in raw_settings:
                     try:
                         mt = float(raw_settings["max_temperature"])
@@ -3399,6 +3541,15 @@ def make_handler_class(state: GatewayState):
                     self._send_json(200 if ok else 400, {"ok": ok, "message": msg})
                     return
 
+                if path == "/api/admin/channels/import-nvidia":
+                    ok, msg = state.batch_import_nvidia_bundle(
+                        body.get("api_key", ""),
+                        account_tag=body.get("account_tag", ""),
+                        reuse_key_from_channel_id=body.get("reuse_key_from_channel_id", ""),
+                    )
+                    self._send_json(200 if ok else 400, {"ok": ok, "message": msg})
+                    return
+
                 if path == "/api/admin/channels/toggle":
                     ok, msg = state.toggle_channel(str(body.get("id", "")), bool(body.get("enabled", True)))
                     self._send_json(200 if ok else 404, {"ok": ok, "message": msg})
@@ -3475,6 +3626,7 @@ def make_handler_class(state: GatewayState):
                 max_history = int(state.config.get("max_history_messages", 0))
                 max_temperature = float(state.config.get("max_temperature", 0.5))
                 enable_context_guard = bool(state.config.get("enable_context_guard", True))
+                strip_reasoning_effort = bool(state.config.get("strip_reasoning_effort", True))
                 default_proxy = state.config.get("default_proxy", "")
                 max_retries = int(state.config.get("max_retries_per_request", 8))
 
@@ -3525,6 +3677,7 @@ def make_handler_class(state: GatewayState):
                     max_history,
                     max_temperature=max_temperature,
                     enable_context_guard=enable_context_guard,
+                    strip_reasoning_effort=strip_reasoning_effort,
                 )
                 # Retain this request's credentials even if the channel is edited while waiting upstream.
                 request_secrets = state.collect_all_secrets(
@@ -3532,6 +3685,20 @@ def make_handler_class(state: GatewayState):
                 all_request_secrets.extend(request_secrets)
                 t0 = time.monotonic()
                 status, resp_headers, resp_or_err, retry_after = open_upstream_request(ch, fwd_payload, timeout, default_proxy)
+
+                if status in (400, 422) and "reasoning_effort" in fwd_payload and isinstance(resp_or_err, str) and (
+                    "reasoning_effort" in resp_or_err.lower()
+                    or "unprocessable entity" in resp_or_err.lower()
+                    or "extra_forbidden" in resp_or_err.lower()
+                ):
+                    retry_ok, retry_reason = state.try_reserve_dispatch_slot(ch_id)
+                    if not retry_ok:
+                        last_status, last_error_summary = 429, retry_reason
+                        continue
+                    cleaned_retry = dict(fwd_payload)
+                    cleaned_retry.pop("reasoning_effort", None)
+                    fwd_payload = cleaned_retry
+                    status, resp_headers, resp_or_err, retry_after = open_upstream_request(ch, fwd_payload, timeout, default_proxy)
 
                 if status == 400 and isinstance(resp_or_err, str) and (
                     "developer instruction is not enabled" in resp_or_err.lower()
@@ -3650,7 +3817,7 @@ def make_handler_class(state: GatewayState):
 
                 clean_err = sanitize_error_text(str(resp_or_err), 200, secrets_to_redact=sec_list)
                 state.record_failure(ch_id, ch_name, ch_model, status, clean_err, latency_ms, retry_after_sec=retry_after, resp_headers=resp_headers)
-                last_status = status if status in (400, 401, 402, 403, 404, 429, 500, 502, 503, 504) else 502
+                last_status = status if status in (400, 401, 402, 403, 404, 422, 429, 500, 502, 503, 504) else 502
                 last_error_summary = f"[{ch_name}] HTTP {status or 'NET'}: {clean_err}"
 
             with state.lock:

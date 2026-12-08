@@ -344,7 +344,7 @@
         <path d="M36 10 L17 35 H31 L27 54 L47 29 H33 Z" fill="#ffffff" />
       </svg>
       <h1>Free AI Gateway</h1>
-      <span class="badge-header" id="verBadge">v1.5.1 · 仅本机 127.0.0.1</span>
+      <span class="badge-header" id="verBadge">v1.5.2 · 仅本机 127.0.0.1</span>
     </div>
     <div class="btn-group">
       <button id="openBackupModalBtn" class="btn-sm">导入 / 导出配置</button>
@@ -438,6 +438,7 @@
         </div>
         <div class="btn-group">
           <button id="openGoogleBundleBtn" class="btn-success btn-sm">⚡ 一键导入 Google 免费 7 模型 (1,100次/天)</button>
+          <button id="openNvidiaBundleBtn" class="btn-success btn-sm">⚡ 一键导入 NVIDIA 免费 6 模型 (1M长上下文)</button>
           <button id="togglePortalsBtn" class="btn-sm">收起传送门</button>
         </div>
       </div>
@@ -522,6 +523,10 @@
         <label class="checkbox-row">
           <input type="checkbox" id="sContextGuard" />
           <span>开启防重聊与严守流程强化（发往上游前自动在系统指令尾部追加防失忆自检锚点，避免重聊旧话题和跳步，推荐开启）</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="sStripReasoning" />
+          <span>自动剥离客户端 <code>reasoning_effort</code> 参数（彻底解决 Cohere 422 报错、Cloudflare 400 报错及 NVIDIA 万亿/大模型深度思考 90 秒超时，强烈推荐开启）</span>
         </label>
       </div>
 
@@ -691,6 +696,43 @@
       <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
         <button id="cancelGoogleModalBtn">取消</button>
         <button id="confirmGoogleBundleBtn" class="btn-success">立即一键导入 7 模型</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 一键导入 NVIDIA 6 模型弹窗 -->
+  <div id="nvidiaBundleModal" class="modal-backdrop">
+    <div class="modal" style="max-width: 560px;">
+      <div class="card-header">
+        <h3 class="card-title">⚡ 一键导入 NVIDIA NIM 免费 6 模型（纯欧美长上下文）</h3>
+        <button id="closeNvidiaModalBtn" class="btn-sm">关闭</button>
+      </div>
+      <div class="tip-box">
+        粘贴 <b>1 个</b> NVIDIA NIM API Key（<code>nvapi-...</code>），一键建好 6 条实测在线的欧美长上下文模型（<b>无总积分扣点、每个模型独立约 40 RPM、已排除国内模型</b>）：<br />
+        • <b>P1 1M 上下文主力</b>：<code>nemotron-3.5-super-vl-120b-a12b</code>（快）、<code>mistral-large-4-1t-a52b</code>（法国1T旗舰）、<code>nemotron-3-ultra-550b-a55b</code>、<code>inkling-2-small</code><br />
+        • <b>P2 极速备用梯队</b>：<code>nemotron-3.5-lightning-30b-a3b</code>（1M 极速）、<code>nemotron-3-nano-omni-30b-a3b-reasoning</code>
+      </div>
+      <div class="portal-links" style="margin-bottom: 12px;">
+        <a class="link-btn primary" href="https://build.nvidia.com/explore/discover" target="_blank" rel="noopener noreferrer">🔑 去申请 NVIDIA 免费 Key</a>
+        <a class="link-btn" href="https://build.nvidia.com/models" target="_blank" rel="noopener noreferrer">📊 浏览官方在线模型目录</a>
+      </div>
+      <div class="form-grid" style="margin-bottom: 10px;">
+        <div class="field">
+          <label for="nvidiaBundleTagInput">账号标签（多账号区分，如 号1 / 号2，单号可留空）</label>
+          <input type="text" id="nvidiaBundleTagInput" placeholder="例如 号1 或 号2（互不覆盖）" />
+        </div>
+        <div class="field">
+          <label for="nvidiaBundleReuseSelect">或直接复用已保存的 NVIDIA Key</label>
+          <select id="nvidiaBundleReuseSelect"></select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="nvidiaBundleKeyInput">NVIDIA NIM API Key（<code>nvapi-...</code>；已选复用可留空）</label>
+        <input type="password" id="nvidiaBundleKeyInput" placeholder="粘贴你的 nvapi-... 免费密钥" autocomplete="new-password" />
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
+        <button id="cancelNvidiaModalBtn">取消</button>
+        <button id="confirmNvidiaBundleBtn" class="btn-success">立即一键导入 6 模型</button>
       </div>
     </div>
   </div>
@@ -988,6 +1030,7 @@
           $("sMaxHist").value = st.max_history_messages;
           $("sMaxTemp").value = (st.max_temperature !== undefined && st.max_temperature !== null) ? st.max_temperature : 0.5;
           $("sContextGuard").checked = (st.enable_context_guard !== undefined) ? !!st.enable_context_guard : true;
+          $("sStripReasoning").checked = (st.strip_reasoning_effort !== undefined) ? !!st.strip_reasoning_effort : true;
           $("sProxy").value = st.default_proxy || "";
           $("sTimeout").value = st.request_timeout;
           $("sCd429").value = st.cooldown_429_seconds;
@@ -1528,6 +1571,7 @@
           const anyModalOpen =
             $("channelModal").classList.contains("open") ||
             $("googleBundleModal").classList.contains("open") ||
+            $("nvidiaBundleModal").classList.contains("open") ||
             $("backupModal").classList.contains("open");
           if (!anyModalOpen && adminToken) {
             loadState().catch(() => {});
@@ -1724,6 +1768,57 @@
           showToast("导入失败: " + e.message, "err");
         } finally {
           $("confirmGoogleBundleBtn").disabled = false;
+        }
+      };
+
+      $("openNvidiaBundleBtn").onclick = () => {
+        $("nvidiaBundleKeyInput").value = "";
+        $("nvidiaBundleTagInput").value = "";
+        const sel = $("nvidiaBundleReuseSelect");
+        sel.textContent = "";
+        const opt0 = document.createElement("option");
+        opt0.value = "";
+        opt0.textContent = "-- 不复用（在下方粘贴新 Key）--";
+        sel.appendChild(opt0);
+
+        const nvChs = ((lastState && lastState.channels) || []).filter(
+          (c) => c.has_api_key && detectPortalId(c.base_url, c.provider) === "nvidia_nim"
+        );
+        const seen = new Set();
+        for (const c of nvChs) {
+          if (seen.has(c.api_key_masked)) continue;
+          seen.add(c.api_key_masked);
+          const opt = document.createElement("option");
+          opt.value = c.id;
+          opt.textContent = "复用已保存 NVIDIA Key (" + c.api_key_masked + ")";
+          sel.appendChild(opt);
+        }
+        if (nvChs.length === 1) sel.value = nvChs[0].id;
+        $("nvidiaBundleModal").classList.add("open");
+      };
+      $("closeNvidiaModalBtn").onclick = () => $("nvidiaBundleModal").classList.remove("open");
+      $("cancelNvidiaModalBtn").onclick = () => $("nvidiaBundleModal").classList.remove("open");
+      $("confirmNvidiaBundleBtn").onclick = async () => {
+        const k = $("nvidiaBundleKeyInput").value.trim();
+        const reuseId = $("nvidiaBundleReuseSelect").value;
+        const tag = $("nvidiaBundleTagInput").value.trim();
+        if (!k && !reuseId) {
+          showToast("请粘贴 NVIDIA NIM API Key（nvapi-...），或选择复用已保存的 Key", "err");
+          return;
+        }
+        $("confirmNvidiaBundleBtn").disabled = true;
+        try {
+          const r = await apiFetch("/api/admin/channels/import-nvidia", {
+            method: "POST",
+            body: JSON.stringify({ api_key: k, account_tag: tag, reuse_key_from_channel_id: reuseId }),
+          });
+          $("nvidiaBundleModal").classList.remove("open");
+          showToast(r.message, "ok");
+          await loadState();
+        } catch (e) {
+          showToast("导入失败: " + e.message, "err");
+        } finally {
+          $("confirmNvidiaBundleBtn").disabled = false;
         }
       };
 
@@ -1928,7 +2023,7 @@
         }
       };
 
-      for (const id of ["sMaxHist", "sMaxTemp", "sContextGuard", "sProxy", "sTimeout", "sCd429", "sCdAuth", "sMaxRetry", "sRequireKey"]) {
+      for (const id of ["sMaxHist", "sMaxTemp", "sContextGuard", "sStripReasoning", "sProxy", "sTimeout", "sCd429", "sCdAuth", "sMaxRetry", "sRequireKey"]) {
         $(id).addEventListener("input", () => { settingsDirty = true; });
         $(id).addEventListener("change", () => { settingsDirty = true; });
       }
@@ -1938,6 +2033,7 @@
           max_history_messages: Number($("sMaxHist").value) || 0,
           max_temperature: Number($("sMaxTemp").value) || 0,
           enable_context_guard: $("sContextGuard").checked,
+          strip_reasoning_effort: $("sStripReasoning").checked,
           default_proxy: $("sProxy").value.trim(),
           request_timeout: Number($("sTimeout").value) || 90,
           cooldown_429_seconds: Number($("sCd429").value) || 65,

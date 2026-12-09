@@ -50,6 +50,11 @@ echo [2/3] 正在打包 Windows 桌面目录版 FreeAIGateway-v%APP_VER%（无�
     --hidden-import "pythonnet" ^
     --collect-all "webview" ^
     --collect-all "pythonnet" ^
+    --exclude-module "setuptools" ^
+    --exclude-module "pkg_resources" ^
+    --exclude-module "cryptography" ^
+    --exclude-module "markupsafe" ^
+    --exclude-module "jinja2" ^
     --name "FreeAIGateway-v%APP_VER%" ^
     desktop_app.py
 
@@ -58,6 +63,9 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
+
+if exist "%~dp0build" rmdir /s /q "%~dp0build"
+if exist "%~dp0FreeAIGateway-v%APP_VER%.spec" del /f /q "%~dp0FreeAIGateway-v%APP_VER%.spec"
 
 echo [3/3] 打包完成！
 echo 输出目录: %~dp0dist\FreeAIGateway-v%APP_VER%\
@@ -68,8 +76,11 @@ if exist "%~dp0dist\FreeAIGateway-v%APP_VER%\config.json" (
 if exist "%~dp0dist\FreeAIGateway-v%APP_VER%\usage_stats.json" (
     echo [安全警告] 检测到输出目录中存在个人 usage_stats.json！分发前请移除。
 )
+if exist "%~dp0dist\FreeAIGateway-v%APP_VER%\gateway_logs.jsonl" (
+    echo [安全警告] 检测到输出目录中存在本地运行日志 gateway_logs.jsonl！分发前请移除。
+)
 echo.
 echo 提示：分发时请优先使用 scripts\package_release.py 生成不含个人配置的干净发布压缩包，
-echo       手动拷贝时务必保留 _internal 目录，且严禁连带复制 config.json 或 usage_stats.json。
+echo       手动拷贝时务必保留 _internal 目录，且严禁连带复制 config.json、usage_stats.json 或 gateway_logs.jsonl。
 pause
 exit /b 0

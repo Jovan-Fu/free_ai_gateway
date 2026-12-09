@@ -7,10 +7,26 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
 import urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+import gateway as _gateway
+
+DISALLOWED_BUNDLE_PREFIXES = ('cryptography', 'markupsafe', 'jinja2', 'setuptools', 'pkg_resources')
+
+
+def _unwrap_secret(val: str) -> str:
+    if os.name == 'nt' and str(val or '').startswith(_gateway.DPAPI_ENC_PREFIX):
+        plain, ok = _gateway.dpapi_decrypt_secret(val)
+        assert ok and plain, 'Failed to DPAPI-decrypt disk secret on current Windows user'
+        return plain
+    return str(val or '')
 
 
 def stop(process):
@@ -41,6 +57,12 @@ def main():
         dependencies=args.binary.parent/'_internal'
         if args.expect_onedir:
             assert dependencies.is_dir(), 'Directory bundle must include _internal'
+            leaked = [
+                p.relative_to(dependencies).as_posix()
+                for p in dependencies.rglob('*')
+                if any(part.lower().startswith(DISALLOWED_BUNDLE_PREFIXES) for part in p.relative_to(dependencies).parts)
+            ]
+            assert not leaked, f'Unexpected unused packages in _internal: {leaked[:8]}'
         if dependencies.is_dir():
             shutil.copytree(dependencies,directory/'_internal')
         cache=directory/'runtime-cache'
@@ -99,8 +121,15 @@ def main():
             config_path=directory/'config.json'
             assert config_path.exists(), 'Config must be next to executable'
             config=json.loads(config_path.read_text(encoding='utf-8'))
-            original_admin=config['admin_token']
-            original_gateway=config['gateway_api_key']
+            original_admin_disk=config['admin_token']
+            original_gateway_disk=config['gateway_api_key']
+            if os.name == 'nt':
+                assert original_admin_disk.startswith('enc:v1:'), 'Windows DPAPI should encrypt admin_token on disk'
+                assert original_gateway_disk.startswith('enc:v1:'), 'Windows DPAPI should encrypt gateway_api_key on disk'
+            original_admin=_unwrap_secret(original_admin_disk)
+            original_gateway=_unwrap_secret(original_gateway_disk)
+            assert original_admin.startswith('adm-')
+            assert original_gateway.startswith('fgw-')
         finally:
             stop(process)
         config['channels'][0]['api_key']='synthetic-persistence-check-only'
@@ -108,9 +137,25 @@ def main():
         process=launch()
         try:
             restored=json.loads(config_path.read_text(encoding='utf-8'))
-            assert restored['admin_token']==original_admin
-            assert restored['gateway_api_key']==original_gateway
-            assert restored['channels'][0]['api_key']=='synthetic-persistence-check-only'
+            if os.name == 'nt':
+                assert restored['admin_token'].startswith('enc:v1:'), 'admin_token must stay DPAPI-encrypted on disk'
+                assert restored['gateway_api_key'].startswith('enc:v1:'), 'gateway_api_key must stay DPAPI-encrypted on disk'
+                assert original_admin not in restored['admin_token']
+                assert original_gateway not in restored['gateway_api_key']
+            assert _unwrap_secret(restored['admin_token'])==original_admin
+            assert _unwrap_secret(restored['gateway_api_key'])==original_gateway
+            stored_key=restored['channels'][0]['api_key']
+            if os.name == 'nt':
+                assert stored_key.startswith('enc:v1:'), 'Windows DPAPI should encrypt upstream api_key on disk'
+                assert 'synthetic-persistence-check-only' not in stored_key
+            else:
+                assert stored_key=='synthetic-persistence-check-only'
+            req=urllib.request.Request(base+'/api/admin/state', headers={'X-Admin-Token': original_admin})
+            with client.open(req, timeout=2) as state_resp:
+                snap=json.loads(state_resp.read().decode('utf-8'))
+            assert snap['channels'][0]['has_api_key'] is True
+            assert snap['channels'][0]['api_key_masked']=='synt****only'
+            assert 'path' not in (snap.get('log_file') or {}), 'log_file must not expose host absolute path'
         finally:
             stop(process)
     print('PASS: startup, page/icons, authentication, restart persistence' +

@@ -5,9 +5,9 @@ cd /d "%~dp0"
 
 set "PORTABLE_DIR=%~dp0runtime\python"
 set "PORTABLE_PY=%PORTABLE_DIR%\python.exe"
-set "PY_VER=3.14.10"
+set "PY_VER=3.14.11"
 set "ZIP_NAME=python-%PY_VER%-embed-amd64.zip"
-set "EXPECTED_SHA256=90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159"
+set "EXPECTED_SHA256=52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 set "DOWNLOAD_URL=https://www.python.org/ftp/python/%PY_VER%/%ZIP_NAME%"
 set "TMP_ZIP=%~dp0runtime\%ZIP_NAME%"
 

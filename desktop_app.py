@@ -96,6 +96,77 @@ def get_webview_storage_dir() -> str:
     return path
 
 
+def _is_pid_running(pid: int) -> bool:
+    """检测指定 PID 是否仍存活（用于安全回收已退出实例遗留的 WebView2 session_<pid> 目录）。"""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        ERROR_ACCESS_DENIED = 5
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return kernel32.GetLastError() == ERROR_ACCESS_DENIED
+        try:
+            exit_code = wintypes.DWORD(0)
+            if kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return exit_code.value == STILL_ACTIVE
+            return True
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _remove_dir_best_effort(path: str, retries: int = 3, delay_sec: float = 0.15) -> bool:
+    """尽力清理指定 WebView2 会话目录（等待子进程释放文件句柄）。"""
+    if not path or not os.path.isdir(path):
+        return False
+    for attempt in range(max(1, int(retries))):
+        shutil.rmtree(path, ignore_errors=True)
+        if not os.path.exists(path):
+            return True
+        if attempt + 1 < retries:
+            time.sleep(delay_sec)
+    return not os.path.exists(path)
+
+
+def cleanup_stale_webview_sessions(base_dir: str = "", current_pid: int = 0) -> int:
+    """启动或退出时清理非存活进程的 session_<pid> 临时目录，避免 WebView2 缓存目录无限累积。"""
+    root = base_dir or get_webview_storage_dir()
+    if not os.path.isdir(root):
+        return 0
+    keep_pid = int(current_pid or os.getpid())
+    cleaned = 0
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return 0
+    for entry in entries:
+        if not entry.is_dir(follow_symlinks=False):
+            continue
+        name = entry.name
+        if not name.startswith("session_"):
+            continue
+        pid_part = name[len("session_"):]
+        if not pid_part.isdigit():
+            continue
+        pid_val = int(pid_part)
+        if pid_val == keep_pid:
+            continue
+        if not _is_pid_running(pid_val):
+            if _remove_dir_best_effort(entry.path, retries=1, delay_sec=0.0):
+                cleaned += 1
+    return cleaned
+
+
 def _find_edge_or_chrome_exe() -> str:
     """供未安装 pywebview 时回退使用 --app 独立窗口模式。"""
     candidates = [
@@ -140,9 +211,9 @@ def open_standalone_fallback_window(url: str):
 if os.name == "nt":
     from ctypes import wintypes
 
-    user32 = ctypes.windll.user32
-    kernel32 = ctypes.windll.kernel32
-    shell32 = ctypes.windll.shell32
+    user32 = ctypes.WinDLL("user32")
+    kernel32 = ctypes.WinDLL("kernel32")
+    shell32 = ctypes.WinDLL("shell32")
 
     LRESULT = ctypes.c_ssize_t
     WPARAM = ctypes.c_size_t
@@ -233,6 +304,10 @@ if os.name == "nt":
     kernel32.CloseHandle.restype = wintypes.BOOL
     kernel32.GetLastError.argtypes = []
     kernel32.GetLastError.restype = wintypes.DWORD
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.GetExitCodeProcess.restype = wintypes.BOOL
     kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
     kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
     kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
@@ -744,11 +819,13 @@ def run_desktop_app(argv=None):
         except OSError as e:
             print(f"[错误] 无法监听 {gateway.LOOPBACK_HOST}:{port}: {e}", file=sys.stderr)
             sys.exit(1)
+        gateway.start_background_retest_worker(state)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
         finally:
+            gateway.stop_background_retest_worker(state)
             server.server_close()
         return
 
@@ -771,6 +848,7 @@ def run_desktop_app(argv=None):
 
     server_thread = threading.Thread(target=server.serve_forever, name="GatewayHTTPThread", daemon=True)
     server_thread.start()
+    gateway.start_background_retest_worker(state)
 
     ctrl = DesktopAppController(state, server, port, single_lock)
     tray = Win32TrayIcon(
@@ -789,6 +867,7 @@ def run_desktop_app(argv=None):
     ctrl.tray = tray
     tray.start()
 
+    session_storage = ""
     try:
         webview_mod = None
         try:
@@ -800,6 +879,9 @@ def run_desktop_app(argv=None):
         started_native = False
         if webview_mod is not None:
             try:
+                webview_root = get_webview_storage_dir()
+                cleanup_stale_webview_sessions(webview_root)
+                session_storage = os.path.join(webview_root, f"session_{os.getpid()}")
                 webview_mod.settings["ALLOW_DOWNLOADS"] = True
                 webview_mod.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
                 win = webview_mod.create_window(
@@ -815,7 +897,6 @@ def run_desktop_app(argv=None):
                 ctrl.window = win
                 win.events.closing += ctrl.on_window_closing
                 started_native = True
-                session_storage = os.path.join(get_webview_storage_dir(), f"session_{os.getpid()}")
                 webview_mod.start(
                     gui="edgechromium",
                     debug=False,
@@ -839,12 +920,15 @@ def run_desktop_app(argv=None):
                 time.sleep(0.3)
     finally:
         ctrl.quitting.set()
+        gateway.stop_background_retest_worker(state)
         tray.stop()
         try:
             server.shutdown()
             server.server_close()
         except Exception:
             pass
+        if session_storage:
+            _remove_dir_best_effort(session_storage, retries=4, delay_sec=0.15)
         single_lock.release()
 
 

@@ -7,7 +7,8 @@ pythonnet==3.2.1; sys_platform == "win32"
 altgraph==0.17.5
 packaging==26.3
 pyinstaller-hooks-contrib==2026.7
-setuptools==84.0.0
+# Build-time only (required by PyInstaller); excluded from frozen runtime _internal/ via --exclude-module
+setuptools==84.2.1
 pefile==2024.8.26; sys_platform == "win32"
 pywin32-ctypes==0.2.3; sys_platform == "win32"
 clr_loader==0.3.1; sys_platform == "win32"

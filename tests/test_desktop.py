@@ -112,6 +112,25 @@ class DesktopAppTests(unittest.TestCase):
         finally:
             lock3.release()
 
+    def test_cleanup_stale_webview_sessions_removes_dead_pids_only(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            cur_pid = os.getpid()
+            live_dir = root / f"session_{cur_pid}"
+            stale_dir = root / "session_999991"
+            other_dir = root / "EBWebView"
+            for folder in (live_dir, stale_dir, other_dir):
+                folder.mkdir()
+                (folder / "dummy.dat").write_text("x", encoding="utf-8")
+
+            with mock.patch.object(d, "_is_pid_running", side_effect=lambda p: p == cur_pid):
+                removed = d.cleanup_stale_webview_sessions(str(root), current_pid=cur_pid)
+
+            self.assertEqual(removed, 1)
+            self.assertTrue(live_dir.is_dir())
+            self.assertFalse(stale_dir.exists())
+            self.assertTrue(other_dir.is_dir())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

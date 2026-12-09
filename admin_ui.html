@@ -158,6 +158,49 @@
     .btn-danger:hover { background: var(--danger-bg); }
     .btn-sm { padding: 4px 9px; font-size: 12px; }
     .btn-group { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .trend-bars {
+      display: grid;
+      grid-template-columns: repeat(30, minmax(0, 1fr));
+      gap: 4px;
+      align-items: end;
+      height: 76px;
+      padding: 8px 6px 4px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-top: 10px;
+    }
+    .trend-col {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+      cursor: default;
+    }
+    .trend-bar {
+      width: 100%;
+      min-height: 3px;
+      border-radius: 3px 3px 0 0;
+      background: #cbd5e1;
+      transition: height 0.2s ease;
+    }
+    .trend-bar.active { background: var(--primary); }
+    .trend-bar.warn { background: var(--warn); }
+    .trend-bar.danger { background: var(--danger); }
+    .auto-import-results {
+      max-height: 190px;
+      overflow-y: auto;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-top: 10px;
+      font-size: 12.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
 
     table { width: 100%; border-collapse: collapse; }
     th, td {
@@ -344,7 +387,7 @@
         <path d="M36 10 L17 35 H31 L27 54 L47 29 H33 Z" fill="#ffffff" />
       </svg>
       <h1>Free AI Gateway</h1>
-      <span class="badge-header" id="verBadge">v1.5.2 · 仅本机 127.0.0.1</span>
+      <span class="badge-header" id="verBadge">v1.6.1 · 仅本机 127.0.0.1</span>
     </div>
     <div class="btn-group">
       <button id="openBackupModalBtn" class="btn-sm">导入 / 导出配置</button>
@@ -362,7 +405,7 @@
     </p>
     <div class="field" style="margin: 14px 0;">
       <label for="adminTokenInput">Admin Token</label>
-      <input type="password" id="adminTokenInput" placeholder="粘贴 adm-... 口令" />
+      <input type="password" id="adminTokenInput" placeholder="粘贴 adm-... 口令" autocomplete="off" />
     </div>
     <button id="loginBtn" class="btn-primary" style="width: 100%;">验证并进入后台</button>
     <p id="authErr" class="muted" style="color: var(--danger); margin-top: 10px;"></p>
@@ -427,18 +470,38 @@
           <div class="stat-val" style="color: var(--danger);" id="mFailed">0</div>
         </div>
       </div>
+
+      <div id="dpapiWarnBox" class="danger-box hidden" style="margin-top:12px;"></div>
+      <div id="platformQuotaBar" style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;"></div>
+
+      <!-- 最近 30 天按日趋势统计（可展开/收起） -->
+      <div style="margin-top:12px; border-top:1px solid var(--border); padding-top:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div class="muted" id="trendSummaryText">最近 30 天趋势：加载中...</div>
+          <button id="toggleTrendBtn" class="btn-sm">展开 30 天趋势图</button>
+        </div>
+        <div id="trendPanel" class="hidden">
+          <div class="trend-bars" id="trendBars"></div>
+          <div style="display:flex; justify-content:space-between; margin-top:4px;" class="muted">
+            <span id="trendStartDate"></span>
+            <span>悬停柱体查看当日调用次数、成功率与 Token 数（蓝=正常 · 黄=有波动 · 红=失败偏高）</span>
+            <span id="trendEndDate"></span>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- 2. 免费 AI 申请与查额度一键传送门 -->
     <section class="card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">2. 免费 AI 注册申请 Key &amp; 模型额度一键传送门</h2>
-          <div class="muted">全部精选欧美及本机开源合规平台，点击按钮直接跳转官方注册页面、模型清单或实时额度表。</div>
+          <h2 class="card-title">2. 免费 AI 注册申请 Key &amp; 智能批量导入</h2>
+          <div class="muted">精选欧美/加拿大及本机开源合规平台；可直接把任意平台的 Key 粘进智能识别框（支持多行/Excel 两列本地粘贴），自动归类入池。</div>
         </div>
         <div class="btn-group">
-          <button id="openGoogleBundleBtn" class="btn-success btn-sm">⚡ 一键导入 Google 免费 7 模型 (1,100次/天)</button>
-          <button id="openNvidiaBundleBtn" class="btn-success btn-sm">⚡ 一键导入 NVIDIA 免费 6 模型 (1M长上下文)</button>
+          <button id="openAutoImportBtn" class="btn-primary btn-sm">✨ 粘贴 Key 智能识别 / 批量导入</button>
+          <button id="openGoogleBundleBtn" class="btn-success btn-sm">⚡ 一键导入 Google 7 模型 (P1 1,080次/天)</button>
+          <button id="openNvidiaBundleBtn" class="btn-success btn-sm">⚡ 一键导入 NVIDIA 精选 3 模型 (P2 极速接力)</button>
           <button id="togglePortalsBtn" class="btn-sm">收起传送门</button>
         </div>
       </div>
@@ -502,8 +565,17 @@
           <span class="muted">仅用于远程 HTTPS 渠道，本机 Ollama 始终自动直连</span>
         </div>
         <div class="field">
-          <label for="sTimeout">单次请求超时（秒）</label>
+          <label for="sRoutingMode">渠道调度策略</label>
+          <select id="sRoutingMode">
+            <option value="priority">优先级速度优先轮询（推荐：P1 谷歌严格优先，同级快渠道排前）</option>
+            <option value="balanced">智能均衡调度（权重 × 剩余额度 × 健康度 × 慢渠道延迟降权）</option>
+          </select>
+          <span class="muted">“优先级轮询”最稳妥；“智能均衡”适合多平台多把 Key 自动分摊负载</span>
+        </div>
+        <div class="field">
+          <label for="sTimeout">单次请求超时（秒，推荐 25~35）</label>
           <input type="number" id="sTimeout" min="10" max="300" />
+          <span class="muted">默认 30 秒快速切渠道，防止单个慢模型拖爆聊天软件超时导致漏消息</span>
         </div>
         <div class="field">
           <label for="sCd429">429 限流默认冷却（秒）</label>
@@ -517,16 +589,41 @@
           <label for="sMaxRetry">单次请求最多尝试渠道数</label>
           <input type="number" id="sMaxRetry" min="1" max="20" />
         </div>
+        <div class="field">
+          <label for="sLogRetentionDays">本地运行日志保留天数（0 = 不按天自动清理）</label>
+          <input type="number" id="sLogRetentionDays" min="0" max="365" />
+          <span class="muted">默认保留 7 天（最多 5,000 条），启动或满额时自动清理更早记录，避免占用磁盘</span>
+        </div>
       </div>
 
       <div style="display:flex; flex-direction:column; gap:8px; margin-top:14px;">
         <label class="checkbox-row">
           <input type="checkbox" id="sContextGuard" />
-          <span>开启防重聊与严守流程强化（发往上游前自动在系统指令尾部追加防失忆自检锚点，避免重聊旧话题和跳步，推荐开启）</span>
+          <span>开启防重聊与严守流程强化（发往上游前自动在系统指令尾部追加中性防失忆自检锚点，避免重聊旧话题和跳步，推荐开启）</span>
         </label>
         <label class="checkbox-row">
           <input type="checkbox" id="sStripReasoning" />
-          <span>自动剥离客户端 <code>reasoning_effort</code> 参数（彻底解决 Cohere 422 报错、Cloudflare 400 报错及 NVIDIA 万亿/大模型深度思考 90 秒超时，强烈推荐开启）</span>
+          <span>自动剥离客户端 <code>reasoning_effort</code> 参数（彻底解决 Cohere 422 报错、Cloudflare 400 报错及大模型超时，强烈推荐开启）</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="sDisableThinking" />
+          <span>关闭混合推理模型深度思考并过滤思考泄漏 / 死循环（NVIDIA Nemotron 3/3.5 自动切回标准对话模式，流式与非流式清除 <code>reasoning</code> / <code>&lt;think&gt;</code>，异常自动切渠道，强烈推荐开启）</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="sPreventBilingual" />
+          <span>全球多语种防中外文混发保护（自动识别客户语言：中文/日文正常放行，其他任意语种若混入中文翻译或旁白则自动切渠道重试或清洗，推荐开启）</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="sEnableLocalLog" />
+          <span>将运行记录持久化保存到本地 <code>gateway_logs.jsonl</code>（重启不丢失便于复盘排查；仅记状态码/耗时/切换原因，绝不记聊天正文和明文 Key）</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="sAutoRetest" />
+          <span>开启冷却到期自动后台复测恢复（429 限流或读超时冷却结束后自动轻量探活，恢复即上架、仍异常自动续冷，减少前台用户踩雷）</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="sEncryptDpapi" />
+          <span>开启 Windows 原生 DPAPI 本地密钥加密落盘（加密上游 Key、自定义头、本机网关/管理口令及含密码代理；<code>enc:v1:</code> 仅当前 Windows 用户可解密，加密失败绝不回退明文，换电脑请用“导出配置”）</span>
         </label>
       </div>
 
@@ -542,12 +639,25 @@
       </div>
     </section>
 
-    <!-- 5. 实时日志 -->
+    <!-- 5. 实时日志与本地持久化复盘记录 -->
     <section class="card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">5. 实时调度与切换日志</h2>
-          <div class="muted">仅记录渠道切换、状态码、耗时与 Token 数，绝不记录聊天正文或明文 Key。</div>
+          <h2 class="card-title">5. 实时调度与本地运行记录（支持筛选复盘与一键清理）</h2>
+          <div class="muted" id="logFileMeta">仅记录渠道切换、思考/混发拦截、状态码、耗时与 Token 数，绝不记录聊天正文或明文 Key。</div>
+        </div>
+        <div class="btn-group" style="align-items:center;">
+          <input type="text" id="logSearchInput" placeholder="搜索渠道/模型/错误关键词..." style="width:185px; padding:4px 8px; font-size:12px;" />
+          <label class="checkbox-row" style="font-size:12.5px;">
+            <input type="checkbox" id="logOnlyErrorsToggle" />
+            <span>只看异常/切换</span>
+          </label>
+          <label class="checkbox-row" style="font-size:12.5px; margin-right:4px;">
+            <input type="checkbox" id="quickLocalLogToggle" />
+            <span>本地保存日志</span>
+          </label>
+          <button id="exportLogsBtn" class="btn-sm">📥 导出日志</button>
+          <button id="clearLogsBtn" class="btn-sm btn-danger">🗑️ 清理日志</button>
         </div>
       </div>
       <div class="log-list" id="logList"></div>
@@ -670,10 +780,10 @@
         <button id="closeGoogleModalBtn" class="btn-sm">关闭</button>
       </div>
       <div class="tip-box">
-        粘贴 <b>1 个</b> Google AI Studio 免费 API Key，自动为你建好 7 条独立模型渠道并按高质量优先分层：<br />
-        • <b>P1 高质量守流程主力（同级轮询）</b>：<code>gemini-4-hydrogen</code>、<code>gemini-3.8-flash</code>、<code>gemini-3.6-flash</code>、<code>gemini-3-flash-preview</code>（各 20次/天）<br />
-        • <b>P2 高额度备用梯队</b>：<code>gemini-3.5-flash-lite</code>（500次/天）、<code>gemini-3.1-flash-lite</code>（500次/天）、<code>gemini-2.5-flash-lite</code>（20次/天）<br />
-        合计 <b>1,100 次/天</b>，正代强模型优先跑复杂流程，高额度 Lite 自动兜底！
+        粘贴 <b>1 个</b> Google AI Studio 免费 API Key，自动为你建好 7 条独立模型渠道并优先顶在 P1：<br />
+        • <b>P1 稳速高额度主力（同级轮询 · 共 1,080 次/天）</b>：<code>gemini-4-hydrogen</code>、<code>gemini-3.8-flash</code>、<code>gemini-3.6-flash</code>、<code>gemini-3-flash-preview</code>（各 20次/天）+ <b><code>gemini-3.5-flash-lite</code>（500次/天）</b> + <b><code>gemini-3.1-flash-lite</code>（500次/天）</b><br />
+        • <b>P3 兜底</b>：<code>gemini-2.5-flash-lite</code>（20次/天）<br />
+        谷歌稳定快速主力优先承接全部聊天，严格排在 P2 的 NVIDIA / Cohere 之前！
       </div>
       <div class="portal-links" style="margin-bottom: 12px;">
         <a class="link-btn primary" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">🔑 去申请 Google 免费 Key</a>
@@ -700,17 +810,16 @@
     </div>
   </div>
 
-  <!-- 一键导入 NVIDIA 6 模型弹窗 -->
+  <!-- 一键导入 NVIDIA 精选 3 模型弹窗 -->
   <div id="nvidiaBundleModal" class="modal-backdrop">
     <div class="modal" style="max-width: 560px;">
       <div class="card-header">
-        <h3 class="card-title">⚡ 一键导入 NVIDIA NIM 免费 6 模型（纯欧美长上下文）</h3>
+        <h3 class="card-title">⚡ 一键导入 NVIDIA NIM 精选 3 模型（P2 极速接力谷歌）</h3>
         <button id="closeNvidiaModalBtn" class="btn-sm">关闭</button>
       </div>
       <div class="tip-box">
-        粘贴 <b>1 个</b> NVIDIA NIM API Key（<code>nvapi-...</code>），一键建好 6 条实测在线的欧美长上下文模型（<b>无总积分扣点、每个模型独立约 40 RPM、已排除国内模型</b>）：<br />
-        • <b>P1 1M 上下文主力</b>：<code>nemotron-3.5-super-vl-120b-a12b</code>（快）、<code>mistral-large-4-1t-a52b</code>（法国1T旗舰）、<code>nemotron-3-ultra-550b-a55b</code>、<code>inkling-2-small</code><br />
-        • <b>P2 极速备用梯队</b>：<code>nemotron-3.5-lightning-30b-a3b</code>（1M 极速）、<code>nemotron-3-nano-omni-30b-a3b-reasoning</code>
+        粘贴 <b>1 个</b> NVIDIA NIM API Key（<code>nvapi-...</code>），一键建好 3 条实测 2.9~3.9 秒秒回的欧美 1M 上下文高速模型（<b>全设 P2 接力 P1 谷歌、已剔除 90s 超时的 Mistral 1T 与慢速 Inkling，并自动关闭深度思考</b>）：<br />
+        • <b>P2 高速接力</b>：<code>nemotron-3-ultra-550b-a55b</code>（实测 2.9s / 100%稳定）、<code>nemotron-3.5-super-vl-120b-a12b</code>（实测 3.9s / 98.5%稳定）、<code>nemotron-3.5-lightning-30b-a3b</code>（30B 轻量极速）
       </div>
       <div class="portal-links" style="margin-bottom: 12px;">
         <a class="link-btn primary" href="https://build.nvidia.com/explore/discover" target="_blank" rel="noopener noreferrer">🔑 去申请 NVIDIA 免费 Key</a>
@@ -732,7 +841,40 @@
       </div>
       <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
         <button id="cancelNvidiaModalBtn">取消</button>
-        <button id="confirmNvidiaBundleBtn" class="btn-success">立即一键导入 6 模型</button>
+        <button id="confirmNvidiaBundleBtn" class="btn-success">立即一键导入精选 3 模型</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 单框粘贴 Key 自动识别 / 本地多行批量导入弹窗 -->
+  <div id="autoImportModal" class="modal-backdrop">
+    <div class="modal" style="max-width: 620px;">
+      <div class="card-header">
+        <h3 class="card-title">✨ 粘贴 Key 智能识别平台 / 本地多行批量导入</h3>
+        <button id="closeAutoImportBtn" class="btn-sm">关闭</button>
+      </div>
+      <div class="tip-box">
+        直接把 1 把或多把 API Key 粘贴到下方（<b>默认 100% 本机前缀/备注离线识别，绝不读取公网表格，也不向外发探测请求</b>），自动识别 <b>Google / NVIDIA / Cohere / Cloudflare / Groq / OpenRouter</b> 并去重入池：<br />
+        • 单把/多行纯 Key：每行一把（如 <code>AIza...</code>、<code>AQ....</code>、<code>nvapi-...</code>、<code>gsk_...</code>、<code>sk-or-...</code>）<br />
+        • Excel/CSV 或手动两列粘贴（<b>中英文逗号、顿号、冒号、空格或 Tab 均可，无需切换输入法</b>）：<code>备注，Key</code>（Cohere 无固定前缀，备注含 <code>cohere</code> 即可 100% 离线识别，如 <code>Cohere1，xxxxxxxx...</code>）<br />
+        • Cloudflare 账号推荐三列：<code>备注，32位AccountID，Token</code>（或把 32 位 AccountID 写在备注里）
+      </div>
+      <div class="field" style="margin-bottom: 10px;">
+        <label for="autoImportText">粘贴单个 Key 或多行列表（支持中英文标点/空格分隔及 Excel 两列/三列直接粘贴）</label>
+        <textarea id="autoImportText" rows="7" spellcheck="false" autocomplete="off" autocapitalize="off" style="width:100%; font-family: Consolas, monospace; font-size: 12.5px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 7px; resize: vertical;" placeholder="示例（中英文逗号/冒号/空格都支持，无需切输入法）：&#10;主号1，AIzaSy...&#10;英伟达1：nvapi-...&#10;Cohere1，xxxxxxxx...&#10;CF1，0123456789abcdef0123456789abcdef，cfut_..."></textarea>
+      </div>
+      <label class="checkbox-row" style="margin-bottom: 8px;">
+        <input type="checkbox" id="autoImportExpandCheck" checked />
+        <span>识别到 Google / NVIDIA 时自动展开为推荐多模型组合（Google 7 模型 P1 优先 · NVIDIA 精选 3 模型 P2 接力）</span>
+      </label>
+      <label class="checkbox-row" style="margin-bottom: 10px;">
+        <input type="checkbox" id="autoImportProbeCheck" />
+        <span>允许向 Cohere / Cloudflare 官方接口主动联网探活未知前缀 Key（默认关闭；仅在确定所贴 Key 属于这两家平台且未写备注时勾选，单次限 10 条 / 30 秒）</span>
+      </label>
+      <div id="autoImportResults" class="auto-import-results hidden"></div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top: 14px;">
+        <button id="cancelAutoImportBtn">关闭</button>
+        <button id="doAutoImportBtn" class="btn-primary">✨ 立即识别并导入</button>
       </div>
     </div>
   </div>
@@ -815,6 +957,7 @@
       let showGwKey = false;
       let settingsDirty = false;
       let portalsCollapsed = false;
+      let trendExpanded = false;
       let fetchedModelsCache = [];
       let pendingImportBundle = null;
       let pollTimer = null;
@@ -860,14 +1003,7 @@
           adminToken = sessionStorage.getItem("fgw_admin_token") || "";
           return;
         }
-        const m = hash.match(/token=([^&]+)/);
-        if (m && m[1]) {
-          adminToken = decodeURIComponent(m[1]);
-          sessionStorage.setItem("fgw_admin_token", adminToken);
-          history.replaceState(null, "", window.location.pathname);
-        } else {
-          adminToken = sessionStorage.getItem("fgw_admin_token") || "";
-        }
+        adminToken = sessionStorage.getItem("fgw_admin_token") || "";
       }
 
       async function apiFetch(path, options = {}) {
@@ -1005,9 +1141,50 @@
         }
       }
 
+      function renderDailyHistory(history) {
+        const list = Array.isArray(history) ? history : [];
+        let totCalls = 0, totOk = 0, totTok = 0, activeDays = 0;
+        let maxCalls = 1;
+        for (const d of list) {
+          const c = Number(d.requests || 0);
+          totCalls += c;
+          totOk += Number(d.success || 0);
+          totTok += Number(d.tokens || 0);
+          if (c > 0) activeDays++;
+          if (c > maxCalls) maxCalls = c;
+        }
+        const rate = totCalls > 0 ? ((totOk * 100) / totCalls).toFixed(1) : "100.0";
+        $("trendSummaryText").textContent =
+          "最近 30 天趋势：活跃 " + activeDays + " 天 · 累计调用 " + totCalls + " 次 · 成功率 " + rate + "% · Token " + formatTokens(totTok);
+
+        const bars = $("trendBars");
+        bars.textContent = "";
+        if (!list.length) return;
+        $("trendStartDate").textContent = list[0].date || "";
+        $("trendEndDate").textContent = list[list.length - 1].date || "";
+        for (const d of list) {
+          const col = document.createElement("div");
+          col.className = "trend-col";
+          const c = Number(d.requests || 0);
+          const sr = Number(d.success_rate !== undefined ? d.success_rate : 100);
+          col.title = d.date + " | 调用 " + c + " 次（成 " + (d.success || 0) + " / 败 " + (d.failed || 0) + " · 成功率 " + sr + "%）| Token " + formatTokens(d.tokens || 0);
+          const bar = document.createElement("div");
+          let cls = "trend-bar";
+          if (c > 0) {
+            cls += (sr < 75 ? " danger" : (sr < 92 ? " warn" : " active"));
+          }
+          bar.className = cls;
+          bar.style.height = c > 0 ? Math.max(8, Math.round((c / maxCalls) * 100)) + "%" : "4%";
+          col.appendChild(bar);
+          bars.appendChild(col);
+        }
+      }
+
       function renderState(st) {
         lastState = st;
-        $("verBadge").textContent = "v" + st.version + " · 仅本机 " + st.host + ":" + st.port;
+        const dpapiTag = st.dpapi_active ? " · 🔒DPAPI加密" : "";
+        const modeTag = st.routing_mode === "balanced" ? " · 智能均衡" : " · 优先级轮询";
+        $("verBadge").textContent = "v" + st.version + " · 仅本机 " + st.host + ":" + st.port + modeTag + dpapiTag;
         $("uptimeText").textContent = formatUptime(st.uptime_seconds || 0) + " · 计数日期 " + (st.metrics.usage_date || "");
         $("baseUrlText").textContent = "http://" + st.host + ":" + st.port + "/v1";
         $("gwKeyText").textContent = showGwKey ? st.gateway_api_key : (st.gateway_api_key.slice(0, 6) + "••••••••••••" + st.gateway_api_key.slice(-4));
@@ -1026,11 +1203,45 @@
         }).length;
         $("mReady").textContent = readyCount + " / " + st.channels.length;
 
+        const dpWarn = $("dpapiWarnBox");
+        if (st.dpapi_decrypt_warnings > 0) {
+          dpWarn.classList.remove("hidden");
+          dpWarn.textContent = "⚠️ 检测到 " + st.dpapi_decrypt_warnings + " 项加密密钥无法在本机当前 Windows 用户下解密（可能直接复制了另一台电脑的 config.json）。已保留磁盘密文未覆盖；跨电脑迁移请回到原电脑点击右上角「导入/导出配置」导出含明文 Key 的个人备份。";
+        } else {
+          dpWarn.classList.add("hidden");
+        }
+
+        const pqBar = $("platformQuotaBar");
+        pqBar.textContent = "";
+        const m = st.metrics || {};
+        pqBar.appendChild(makePill(st.routing_mode === "balanced" ? "⚖️ 调度: 智能均衡(含慢渠道降权)" : "⚡ 调度: 优先级速度优先轮询", "pill-prio"));
+        if (st.dpapi_active) {
+          pqBar.appendChild(makePill("🔒 本地密钥已启用 Windows DPAPI 加密", "pill-ok"));
+        }
+        if (m.cohere_month_limit > 0) {
+          const cPct = Math.round(((m.cohere_month_used || 0) * 100) / m.cohere_month_limit);
+          pqBar.appendChild(makePill("🍁 Cohere 本月 (" + (m.usage_month || "") + "): " + (m.cohere_month_used || 0) + " / " + m.cohere_month_limit + " 次 (" + cPct + "%)", cPct >= 85 ? "pill-warn" : "pill-ok"));
+        }
+        if (m.cloudflare_neurons_limit > 0) {
+          const nUsed = Math.round(m.cloudflare_neurons_used || 0);
+          const nPct = Math.round((nUsed * 100) / m.cloudflare_neurons_limit);
+          pqBar.appendChild(makePill("☁️ Cloudflare 今日 Neurons 估算: " + nUsed + " / " + m.cloudflare_neurons_limit + " (" + nPct + "%)", nPct >= 85 ? "pill-warn" : "pill-ok"));
+        }
+
+        renderDailyHistory(st.daily_history || []);
+
         if (!settingsDirty) {
           $("sMaxHist").value = st.max_history_messages;
           $("sMaxTemp").value = (st.max_temperature !== undefined && st.max_temperature !== null) ? st.max_temperature : 0.5;
+          $("sRoutingMode").value = st.routing_mode === "balanced" ? "balanced" : "priority";
           $("sContextGuard").checked = (st.enable_context_guard !== undefined) ? !!st.enable_context_guard : true;
           $("sStripReasoning").checked = (st.strip_reasoning_effort !== undefined) ? !!st.strip_reasoning_effort : true;
+          $("sDisableThinking").checked = (st.disable_thinking !== undefined) ? !!st.disable_thinking : true;
+          $("sPreventBilingual").checked = (st.prevent_bilingual_leak !== undefined) ? !!st.prevent_bilingual_leak : true;
+          $("sEnableLocalLog").checked = (st.enable_local_log_file !== undefined) ? !!st.enable_local_log_file : true;
+          $("sAutoRetest").checked = (st.auto_retest_cooldown !== undefined) ? !!st.auto_retest_cooldown : true;
+          $("sEncryptDpapi").checked = (st.encrypt_keys_dpapi !== undefined) ? !!st.encrypt_keys_dpapi : true;
+          $("sLogRetentionDays").value = (st.log_retention_days !== undefined && st.log_retention_days !== null) ? st.log_retention_days : 7;
           $("sProxy").value = st.default_proxy || "";
           $("sTimeout").value = st.request_timeout;
           $("sCd429").value = st.cooldown_429_seconds;
@@ -1038,6 +1249,14 @@
           $("sMaxRetry").value = st.max_retries_per_request;
           $("sRequireKey").checked = !!st.require_api_key;
         }
+
+        const lf = st.log_file || {};
+        $("quickLocalLogToggle").checked = (lf.enabled !== undefined) ? !!lf.enabled : ((st.enable_local_log_file !== undefined) ? !!st.enable_local_log_file : true);
+        const kb = lf.size_bytes ? ((lf.size_bytes / 1024).toFixed(1) + " KB") : "0 KB";
+        const retTxt = lf.retention_days > 0 ? ("自动保留 " + lf.retention_days + " 天") : "不按天自动清理";
+        $("logFileMeta").textContent = lf.enabled
+          ? ("本地持久化已开启（" + (lf.filename || "gateway_logs.jsonl") + " · 已记录 " + (lf.entry_count || 0) + " 条 · " + kb + " · " + retTxt + " · 界面显示最近 500 条）；绝不记录聊天正文或明文 Key。")
+          : ("本地持久化已关闭（仅内存中保留最近 500 条，重启后清空）；绝不记录聊天正文或明文 Key。");
 
         if (!$("portalGrid").childElementCount && st.portals) {
           renderPortals(st.portals);
@@ -1155,8 +1374,43 @@
 
           const tokLine = document.createElement("div");
           tokLine.className = "muted";
-          tokLine.textContent = "今日 Token: " + formatTokens(todayTok) + (ch.status.last_latency_ms ? (" · " + ch.status.last_latency_ms + "ms") : "");
+          const avgMs = ch.status.avg_latency_ms || ch.status.last_latency_ms || 0;
+          tokLine.textContent = "今日 Token: " + formatTokens(todayTok) + (avgMs ? (" · 均耗 " + avgMs + "ms") : "");
           qWrap.appendChild(tokLine);
+
+          if (q.monthly_limit > 0) {
+            const mUsed = q.month_requests || 0;
+            const mPct = Math.min(100, Math.round((mUsed / q.monthly_limit) * 100));
+            const mRow = document.createElement("div");
+            mRow.className = "muted";
+            mRow.style.marginTop = "3px";
+            mRow.textContent = "本月 (" + (q.month || "") + "): " + mUsed + " / " + q.monthly_limit + " 次 (" + mPct + "%)";
+            qWrap.appendChild(mRow);
+            const mBg = document.createElement("div");
+            mBg.className = "quota-bar-bg";
+            const mFill = document.createElement("div");
+            mFill.className = "quota-bar-fill" + (mPct >= 90 ? " danger" : (mPct >= 70 ? " warn" : ""));
+            mFill.style.width = mPct + "%";
+            mBg.appendChild(mFill);
+            qWrap.appendChild(mBg);
+          }
+
+          if (q.daily_neurons_limit > 0) {
+            const nUsed = Math.round(q.today_neurons || 0);
+            const nPct = Math.min(100, Math.round((nUsed / q.daily_neurons_limit) * 100));
+            const nRow = document.createElement("div");
+            nRow.className = "muted";
+            nRow.style.marginTop = "3px";
+            nRow.textContent = "今日 Neurons 估算: " + nUsed + " / " + q.daily_neurons_limit + " (" + nPct + "%)";
+            qWrap.appendChild(nRow);
+            const nBg = document.createElement("div");
+            nBg.className = "quota-bar-bg";
+            const nFill = document.createElement("div");
+            nFill.className = "quota-bar-fill" + (nPct >= 90 ? " danger" : (nPct >= 70 ? " warn" : ""));
+            nFill.style.width = nPct + "%";
+            nBg.appendChild(nFill);
+            qWrap.appendChild(nBg);
+          }
 
           // 展示上游响应头返回的真实剩余额度（如 Groq / OpenRouter / SambaNova）
           const rl = q.live_ratelimit || {};
@@ -1331,20 +1585,32 @@
       function renderLogs(logs) {
         const box = $("logList");
         box.textContent = "";
-        if (!logs.length) {
+        const onlyErr = $("logOnlyErrorsToggle") && $("logOnlyErrorsToggle").checked;
+        const kw = (($("logSearchInput") && $("logSearchInput").value) || "").trim().toLowerCase();
+        const filtered = (logs || []).filter((item) => {
+          if (onlyErr && !["error", "warning"].includes(item.level)) return false;
+          if (kw) {
+            const hay = ((item.timestamp || item.time || "") + " " + (item.event || "") + " " + (item.channel || "") + " " + (item.model || "") + " " + (item.detail || "")).toLowerCase();
+            if (!hay.includes(kw)) return false;
+          }
+          return true;
+        });
+        if (!filtered.length) {
           const empty = document.createElement("div");
           empty.style.color = "#94a3b8";
-          empty.textContent = "暂无调用日志。填好 Key 后点「测试」或让聊天软件发消息即可在此看到实时切换轨迹。";
+          empty.textContent = (logs && logs.length)
+            ? "当前筛选条件下没有匹配的日志（可取消勾选“只看异常/切换”或清空搜索框）。"
+            : "暂无调用日志。填好 Key 后点「测试」或让聊天软件发消息即可在此看到实时切换轨迹。";
           box.appendChild(empty);
           return;
         }
-        for (const item of logs) {
+        for (const item of filtered) {
           const row = document.createElement("div");
           row.className = "log-row";
 
           const t = document.createElement("span");
           t.className = "log-time";
-          t.textContent = "[" + item.time + "]";
+          t.textContent = "[" + (item.timestamp || item.time || "") + "]";
           row.appendChild(t);
 
           const ev = document.createElement("span");
@@ -1572,6 +1838,7 @@
             $("channelModal").classList.contains("open") ||
             $("googleBundleModal").classList.contains("open") ||
             $("nvidiaBundleModal").classList.contains("open") ||
+            $("autoImportModal").classList.contains("open") ||
             $("backupModal").classList.contains("open");
           if (!anyModalOpen && adminToken) {
             loadState().catch(() => {});
@@ -1714,6 +1981,78 @@
       };
 
       // 事件绑定
+      $("toggleTrendBtn").onclick = () => {
+        trendExpanded = !trendExpanded;
+        $("trendPanel").classList.toggle("hidden", !trendExpanded);
+        $("toggleTrendBtn").textContent = trendExpanded ? "收起 30 天趋势图" : "展开 30 天趋势图";
+      };
+
+      $("openAutoImportBtn").onclick = () => {
+        $("autoImportText").value = "";
+        $("autoImportExpandCheck").checked = true;
+        $("autoImportProbeCheck").checked = false;
+        $("autoImportResults").classList.add("hidden");
+        $("autoImportResults").textContent = "";
+        $("autoImportModal").classList.add("open");
+      };
+      $("closeAutoImportBtn").onclick = () => $("autoImportModal").classList.remove("open");
+      $("cancelAutoImportBtn").onclick = () => $("autoImportModal").classList.remove("open");
+      $("doAutoImportBtn").onclick = async () => {
+        const txt = $("autoImportText").value.trim();
+        if (!txt) {
+          showToast("请先粘贴至少 1 把 API Key", "err");
+          return;
+        }
+        $("doAutoImportBtn").disabled = true;
+        $("doAutoImportBtn").textContent = "识别导入中...";
+        try {
+          const resp = await fetch("/api/admin/channels/auto-import", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Admin-Token": adminToken },
+            body: JSON.stringify({
+              text: txt,
+              expand_bundles: $("autoImportExpandCheck").checked,
+              allow_network_probe: $("autoImportProbeCheck").checked,
+            }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (resp.status === 401) {
+            sessionStorage.removeItem("fgw_admin_token");
+            adminToken = "";
+            showAuthScreen("口令失效，请重新验证");
+            return;
+          }
+          const resBox = $("autoImportResults");
+          resBox.textContent = "";
+          const list = Array.isArray(data.results) ? data.results : [];
+          if (list.length) {
+            resBox.classList.remove("hidden");
+            for (const item of list) {
+              const row = document.createElement("div");
+              const tag = item.status === "ok" ? "✅" : (item.status === "skipped" ? "⏭️" : "❌");
+              row.textContent = tag + " 第" + item.line + "行 (" + (item.key_masked || "****") + "): " + (item.message || "");
+              resBox.appendChild(row);
+            }
+          }
+          showToast(data.message || (data.ok ? "导入完成" : "未能导入任何 Key"), data.ok ? "ok" : "err");
+          if (data.ok) {
+            await loadState();
+          }
+        } catch (e) {
+          showToast("识别导入失败: " + e.message, "err");
+        } finally {
+          $("doAutoImportBtn").disabled = false;
+          $("doAutoImportBtn").textContent = "✨ 立即识别并导入";
+        }
+      };
+
+      $("logOnlyErrorsToggle").addEventListener("change", () => {
+        if (lastState) renderLogs(lastState.logs || []);
+      });
+      $("logSearchInput").addEventListener("input", () => {
+        if (lastState) renderLogs(lastState.logs || []);
+      });
+
       $("togglePortalsBtn").onclick = () => {
         portalsCollapsed = !portalsCollapsed;
         $("portalGrid").classList.toggle("hidden", portalsCollapsed);
@@ -2023,19 +2362,108 @@
         }
       };
 
-      for (const id of ["sMaxHist", "sMaxTemp", "sContextGuard", "sStripReasoning", "sProxy", "sTimeout", "sCd429", "sCdAuth", "sMaxRetry", "sRequireKey"]) {
+      for (const id of ["sMaxHist", "sMaxTemp", "sRoutingMode", "sContextGuard", "sStripReasoning", "sDisableThinking", "sPreventBilingual", "sEnableLocalLog", "sAutoRetest", "sEncryptDpapi", "sLogRetentionDays", "sProxy", "sTimeout", "sCd429", "sCdAuth", "sMaxRetry", "sRequireKey"]) {
         $(id).addEventListener("input", () => { settingsDirty = true; });
         $(id).addEventListener("change", () => { settingsDirty = true; });
       }
+
+      $("quickLocalLogToggle").addEventListener("change", async () => {
+        const nextVal = $("quickLocalLogToggle").checked;
+        $("quickLocalLogToggle").disabled = true;
+        try {
+          await apiFetch("/api/admin/settings", {
+            method: "POST",
+            body: JSON.stringify({ enable_local_log_file: nextVal }),
+          });
+          $("sEnableLocalLog").checked = nextVal;
+          showToast(nextVal ? "已开启本地运行日志保存（gateway_logs.jsonl）" : "已关闭本地运行日志写入", "ok");
+          await loadState();
+        } catch (e) {
+          $("quickLocalLogToggle").checked = !nextVal;
+          showToast("切换日志开关失败: " + e.message, "err");
+        } finally {
+          $("quickLocalLogToggle").disabled = false;
+        }
+      });
+
+      $("clearLogsBtn").onclick = async () => {
+        if (!confirm("确定清理全部界面日志与本地 gateway_logs.jsonl 运行记录吗？（清理后无法恢复）")) return;
+        $("clearLogsBtn").disabled = true;
+        try {
+          const r = await apiFetch("/api/admin/logs/clear", {
+            method: "POST",
+            body: JSON.stringify({ clear_file: true }),
+          });
+          showToast(r.message || "已清理运行日志", "ok");
+          await loadState();
+        } catch (e) {
+          showToast("清理日志失败: " + e.message, "err");
+        } finally {
+          $("clearLogsBtn").disabled = false;
+        }
+      };
+
+      $("exportLogsBtn").onclick = async () => {
+        $("exportLogsBtn").disabled = true;
+        try {
+          const resp = await fetch("/api/admin/logs/export", {
+            method: "GET",
+            headers: { "X-Admin-Token": adminToken },
+          });
+          if (resp.status === 401) {
+            sessionStorage.removeItem("fgw_admin_token");
+            adminToken = "";
+            showAuthScreen("口令失效，请重新验证");
+            return;
+          }
+          if (!resp.ok) {
+            throw new Error("HTTP " + resp.status);
+          }
+          const text = await resp.text();
+          if (!text.trim()) {
+            showToast("当前暂无可导出的运行日志", "err");
+            return;
+          }
+          const blob = new Blob([text], { type: "application/x-ndjson;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const now = new Date();
+          const stamp =
+            String(now.getFullYear()) +
+            String(now.getMonth() + 1).padStart(2, "0") +
+            String(now.getDate()).padStart(2, "0") + "_" +
+            String(now.getHours()).padStart(2, "0") +
+            String(now.getMinutes()).padStart(2, "0");
+          const fname = "free_ai_gateway_logs_" + stamp + ".jsonl";
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = fname;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast("已导出本地运行日志: " + fname, "ok");
+        } catch (e) {
+          showToast("导出日志失败: " + e.message, "err");
+        } finally {
+          $("exportLogsBtn").disabled = false;
+        }
+      };
 
       async function saveGlobalSettings(regenKey) {
         const payload = {
           max_history_messages: Number($("sMaxHist").value) || 0,
           max_temperature: Number($("sMaxTemp").value) || 0,
+          routing_mode: $("sRoutingMode").value === "balanced" ? "balanced" : "priority",
           enable_context_guard: $("sContextGuard").checked,
           strip_reasoning_effort: $("sStripReasoning").checked,
+          disable_thinking: $("sDisableThinking").checked,
+          prevent_bilingual_leak: $("sPreventBilingual").checked,
+          enable_local_log_file: $("sEnableLocalLog").checked,
+          auto_retest_cooldown: $("sAutoRetest").checked,
+          encrypt_keys_dpapi: $("sEncryptDpapi").checked,
+          log_retention_days: Math.max(0, Number($("sLogRetentionDays").value) || 0),
           default_proxy: $("sProxy").value.trim(),
-          request_timeout: Number($("sTimeout").value) || 90,
+          request_timeout: Number($("sTimeout").value) || 30,
           cooldown_429_seconds: Number($("sCd429").value) || 65,
           cooldown_auth_seconds: Number($("sCdAuth").value) || 1800,
           max_retries_per_request: Number($("sMaxRetry").value) || 8,

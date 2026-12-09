@@ -6,7 +6,13 @@ import subprocess
 import zipfile
 
 DOCUMENTS=('README.md','LICENSE','config.example.json','RELEASE_NOTES.md')
-PRIVATE_NAMES={'config.json','usage_stats.json','.env'}
+SOURCE_ALLOWLIST_FILES=(
+    '.gitattributes','.gitignore','LICENSE','README.md','RELEASE_NOTES.md',
+    'admin_ui.html','app.ico','build_exe.bat','config.example.json',
+    'desktop_app.py','gateway.py','prepare_portable.bat','requirements-build.txt','run.bat',
+)
+SOURCE_ALLOWLIST_GLOBS=('scripts/*.py','tests/*.py','.github/workflows/*.yml')
+PRIVATE_NAMES={'config.json','usage_stats.json','gateway_logs.jsonl','.env'}
 PRIVATE_SUFFIXES=('.pem','.key','.p12','.pfx')
 
 
@@ -14,7 +20,7 @@ def private_path(path):
     name_low=path.name.lower()
     return (
         name_low in PRIVATE_NAMES
-        or name_low.startswith(('config.json.','usage_stats.json.','.env.'))
+        or name_low.startswith(('config.json.','usage_stats.json.','gateway_logs.jsonl.','free_ai_gateway_logs_','.env.'))
         or 'with_keys' in name_low
         or path.suffix.lower() in PRIVATE_SUFFIXES
         or any(part in ('.git','.security-backups','__pycache__','.build_venv','.venv') for part in path.parts)
@@ -53,10 +59,26 @@ def package_macos(root,version):
     return output
 
 
+def _collect_source_files(root):
+    try:
+        raw=subprocess.check_output(['git','-C',str(root),'ls-files','-z'],stderr=subprocess.DEVNULL)
+        return [name for name in raw.decode('utf-8').split('\0') if name]
+    except (FileNotFoundError,subprocess.CalledProcessError):
+        found=[]
+        for rel in SOURCE_ALLOWLIST_FILES:
+            if (root/rel).is_file():
+                found.append(rel)
+        for pattern in SOURCE_ALLOWLIST_GLOBS:
+            for p in sorted(root.glob(pattern)):
+                if p.is_file():
+                    found.append(p.relative_to(root).as_posix())
+        return sorted(set(found))
+
+
 def package_source(root,version):
     name=f'FreeAIGateway-v{version}-Source'
     output=root/'dist'/(name+'.zip')
-    names=subprocess.check_output(['git','-C',str(root),'ls-files','-z']).decode('utf-8').split('\0')
+    names=_collect_source_files(root)
     with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
         for filename in filter(None,names):
             path=pathlib.PurePosixPath(filename)

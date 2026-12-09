@@ -55,10 +55,24 @@ class PackagingTests(unittest.TestCase):
         with mock.patch.object(pack.subprocess,'check_output',return_value=b'config.json\0'):
             with self.assertRaises(AssertionError):
                 pack.package_source(self.root,'1.3.2')
-        for secret_file in ('.env', '.env.local', 'free_ai_gateway_backup_WITH_KEYS_20261207.json', 'Config.JSON', 'server.pem', 'usage_stats.json.tmp'):
+        for secret_file in ('.env', '.env.local', 'free_ai_gateway_backup_WITH_KEYS_20261207.json', 'Config.JSON', 'server.pem', 'usage_stats.json.tmp', 'gateway_logs.jsonl', 'free_ai_gateway_logs_20261208.jsonl'):
             with mock.patch.object(pack.subprocess,'check_output',return_value=(secret_file+'\0').encode('utf-8')):
                 with self.assertRaises(AssertionError, msg=f'Expected rejection for {secret_file}'):
                     pack.package_source(self.root,'1.3.2')
+
+    def test_source_zip_allowlist_fallback_when_git_unavailable(self):
+        (self.root/'gateway.py').write_text('print("source")')
+        (self.root/'run.bat').write_bytes(b'@echo off\npython gateway.py\n')
+        (self.root/'config.json').write_text('secret-never-packaged')
+        (self.root/'gateway_logs.jsonl').write_text('log-never-packaged')
+        with mock.patch.object(pack.subprocess,'check_output',side_effect=FileNotFoundError('no git')):
+            result=pack.package_source(self.root,'1.3.2')
+        with zipfile.ZipFile(result) as archive:
+            names=archive.namelist()
+            self.assertIn(self.name+'-Source/gateway.py',names)
+            self.assertIn(self.name+'-Source/run.bat',names)
+            self.assertNotIn(self.name+'-Source/config.json',names)
+            self.assertNotIn(self.name+'-Source/gateway_logs.jsonl',names)
 
 
 if __name__=='__main__':

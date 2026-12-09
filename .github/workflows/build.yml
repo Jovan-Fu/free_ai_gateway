@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.build_macos && '[{"os":"windows-latest","platform":"Windows","python":"3.14"},{"os":"macos-latest","platform":"macOS","python":"3.12"}]' || '[{"os":"windows-latest","platform":"Windows","python":"3.14"}]') }}
+        include: ${{ fromJSON(inputs.build_macos && '[{"os":"windows-latest","platform":"Windows","python":"3.14.11"},{"os":"macos-latest","platform":"macOS","python":"3.12"}]' || '[{"os":"windows-latest","platform":"Windows","python":"3.14.11"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -51,13 +51,13 @@ jobs:
         env:
           APP_VERSION: ${{ steps.version.outputs.value }}
         shell: pwsh
-        run: python -m PyInstaller --noconfirm --clean --onedir --noupx --windowed --icon app.ico --add-data "admin_ui.html;." --add-data "app.ico;." --hidden-import clr --hidden-import pythonnet --collect-all webview --collect-all pythonnet --name "FreeAIGateway-v$env:APP_VERSION" desktop_app.py
+        run: python -m PyInstaller --noconfirm --clean --onedir --noupx --windowed --icon app.ico --add-data "admin_ui.html;." --add-data "app.ico;." --hidden-import clr --hidden-import pythonnet --collect-all webview --collect-all pythonnet --exclude-module setuptools --exclude-module pkg_resources --exclude-module cryptography --exclude-module markupsafe --exclude-module jinja2 --name "FreeAIGateway-v$env:APP_VERSION" desktop_app.py
       - name: Build macOS binary
         if: runner.os == 'macOS'
         env:
           APP_VERSION: ${{ steps.version.outputs.value }}
         shell: bash
-        run: python -m PyInstaller --noconfirm --clean --onefile --console --add-data "admin_ui.html:." --name "FreeAIGateway-v${APP_VERSION}" gateway.py
+        run: python -m PyInstaller --noconfirm --clean --onefile --console --add-data "admin_ui.html:." --exclude-module setuptools --exclude-module pkg_resources --exclude-module cryptography --exclude-module markupsafe --exclude-module jinja2 --name "FreeAIGateway-v${APP_VERSION}" gateway.py
       - name: Verify Windows binary and configuration persistence
         if: runner.os == 'Windows'
         env:

@@ -11,9 +11,14 @@ on:
         type: boolean
         default: false
       build_macos:
-        description: Also build macOS (optional; may wait for a macOS runner)
-        type: boolean
-        default: false
+        description: Build macOS binary (none / intel / arm64 / both)
+        type: choice
+        default: 'none'
+        options:
+          - 'none'
+          - 'intel'
+          - 'arm64'
+          - 'both'
 
 permissions:
   contents: read
@@ -23,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.build_macos && '[{"os":"windows-latest","platform":"Windows","python":"3.14.11"},{"os":"macos-latest","platform":"macOS","python":"3.12"}]' || '[{"os":"windows-latest","platform":"Windows","python":"3.14.11"}]') }}
+        include: ${{ fromJSON(inputs.build_macos == 'both' && '[{"os":"windows-latest","platform":"Windows","python":"3.14.11"},{"os":"macos-15-intel","platform":"macOS-Intel","python":"3.12"},{"os":"macos-latest","platform":"macOS-arm64","python":"3.12"}]' || inputs.build_macos == 'intel' && '[{"os":"windows-latest","platform":"Windows","python":"3.14.11"},{"os":"macos-15-intel","platform":"macOS-Intel","python":"3.12"}]' || inputs.build_macos == 'arm64' && '[{"os":"windows-latest","platform":"Windows","python":"3.14.11"},{"os":"macos-latest","platform":"macOS-arm64","python":"3.12"}]' || '[{"os":"windows-latest","platform":"Windows","python":"3.14.11"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -48,28 +53,24 @@ jobs:
         run: python -m pip install -r requirements-build.txt
       - name: Build Windows desktop directory bundle without self-extraction
         if: runner.os == 'Windows'
-        env:
-          APP_VERSION: ${{ steps.version.outputs.value }}
         shell: pwsh
-        run: python -m PyInstaller --noconfirm --clean --onedir --noupx --windowed --icon app.ico --add-data "admin_ui.html;." --add-data "app.ico;." --hidden-import clr --hidden-import pythonnet --collect-all webview --collect-all pythonnet --exclude-module setuptools --exclude-module pkg_resources --exclude-module cryptography --exclude-module markupsafe --exclude-module jinja2 --name "FreeAIGateway-v$env:APP_VERSION" desktop_app.py
+        run: python -m PyInstaller --noconfirm --clean --onedir --noupx --windowed --icon app.ico --add-data "admin_ui.html;." --add-data "app.ico;." --hidden-import clr --hidden-import pythonnet --hidden-import certifi --collect-data certifi --collect-all webview --collect-all pythonnet --exclude-module setuptools --exclude-module pkg_resources --exclude-module cryptography --exclude-module markupsafe --exclude-module jinja2 --name "FreeAIGateway" desktop_app.py
       - name: Build macOS binary
         if: runner.os == 'macOS'
-        env:
-          APP_VERSION: ${{ steps.version.outputs.value }}
         shell: bash
-        run: python -m PyInstaller --noconfirm --clean --onefile --console --add-data "admin_ui.html:." --exclude-module setuptools --exclude-module pkg_resources --exclude-module cryptography --exclude-module markupsafe --exclude-module jinja2 --name "FreeAIGateway-v${APP_VERSION}" gateway.py
+        run: python -m PyInstaller --noconfirm --clean --onefile --console --add-data "admin_ui.html:." --hidden-import certifi --collect-data certifi --exclude-module setuptools --exclude-module pkg_resources --exclude-module cryptography --exclude-module markupsafe --exclude-module jinja2 --name "FreeAIGateway" gateway.py
       - name: Verify Windows binary and configuration persistence
         if: runner.os == 'Windows'
         env:
           APP_VERSION: ${{ steps.version.outputs.value }}
         shell: pwsh
-        run: python scripts/smoke_binary.py "dist/FreeAIGateway-v$env:APP_VERSION/FreeAIGateway-v$env:APP_VERSION.exe" --version "$env:APP_VERSION" --expect-onedir
+        run: python scripts/smoke_binary.py "dist/FreeAIGateway/FreeAIGateway.exe" --version "$env:APP_VERSION" --expect-onedir
       - name: Verify macOS binary and configuration persistence
         if: runner.os == 'macOS'
         env:
           APP_VERSION: ${{ steps.version.outputs.value }}
         shell: bash
-        run: python scripts/smoke_binary.py "dist/FreeAIGateway-v${APP_VERSION}" --version "${APP_VERSION}"
+        run: python scripts/smoke_binary.py "dist/FreeAIGateway" --version "${APP_VERSION}"
       - name: Package public files and checksums
         env:
           APP_VERSION: ${{ steps.version.outputs.value }}
@@ -145,8 +146,11 @@ jobs:
             "artifacts/FreeAIGateway-v${VERSION}-Source.zip"
             "artifacts/SHA256SUMS.txt"
           )
-          if [[ "${BUILD_MACOS}" == "true" ]]; then
-            FILES+=("artifacts/FreeAIGateway-v${VERSION}-macOS.zip")
+          if [[ "${BUILD_MACOS}" == "intel" || "${BUILD_MACOS}" == "both" ]]; then
+            FILES+=("artifacts/FreeAIGateway-v${VERSION}-macOS-Intel.zip")
+          fi
+          if [[ "${BUILD_MACOS}" == "arm64" || "${BUILD_MACOS}" == "both" ]]; then
+            FILES+=("artifacts/FreeAIGateway-v${VERSION}-macOS-arm64.zip")
           fi
           for f in "${FILES[@]}"; do
             if [[ ! -f "$f" ]]; then

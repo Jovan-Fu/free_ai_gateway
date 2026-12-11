@@ -30,9 +30,9 @@ if not exist "%VENV_PY%" (
         exit /b 1
     )
 )
-"%VENV_PY%" -c "import PyInstaller, webview, pythonnet, certifi" >nul 2>nul
+"%VENV_PY%" -c "import importlib.metadata as m, sys; reqs=[l.split('#')[0].strip() for l in open('requirements-build.txt', encoding='utf-8') if l.strip() and not l.strip().startswith('#')]; miss=[r for r in reqs if '==' in r and m.version(r.split('==',1)[0].split(';')[0].strip())!=r.split('==',1)[1].split(';')[0].strip()]; raise SystemExit(1 if miss else 0)" >nul 2>nul
 if errorlevel 1 (
-    echo [提示] 正在向隔离环境安装锁定构建依赖 (requirements-build.txt)...
+    echo [提示] 正在向隔离环境同步锁定构建依赖 (requirements-build.txt)...
     "%VENV_PY%" -m pip install -r requirements-build.txt
     if errorlevel 1 (
         echo [错误] 安装构建依赖失败，请检查网络或代理后重试。

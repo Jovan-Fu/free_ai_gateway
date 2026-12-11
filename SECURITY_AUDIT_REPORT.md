@@ -1,13 +1,13 @@
-# Free AI Gateway `v1.6.1` 应用安全审核报告
+# Free AI Gateway `v1.6.2` 应用安全审核与修复报告
 
-- **审核对象**：`free_ai_gateway_github`（当前版本 `APP_VERSION = "1.6.1"`）
-- **审核时间**：2026-12-09
-- **审核方式**：只读全量源码逐行复核 + 依赖与运行时 CVE/GHSA/官方 SHA-256 联网核验 + `dist/` 压缩包（Windows 目录版 & Source 源码版）逐条目拆解审计 + 全量单元测试与 Windows 可执行文件冒烟测试
+- **审核对象**：`free_ai_gateway_github`（当前版本 `APP_VERSION = "1.6.2"`）
+- **审核与复验时间**：2026-12-11
+- **审核范围与方式**：全量源码逐行审计 + 依赖与运行时 CVE/GHSA 联网核验 + 代码安全修复 + 81 项单元/回归测试 + `dist/` 重建打包与二进制冒烟测试 + 源码与压缩包敏感项零泄露核验
 
 > [!TIP]
-> **总体安全结论：通过公开发布安全基线（0 Critical · 0 High）**
-> `v1.6.1` 已对 `v1.6.0` 审计指出的 **全部 7 项问题（`SEC-V160-01` ~ `SEC-V160-07`）均完成高质量修复**，全量自动化安全与行为测试达到 **64 / 64 全部通过**，`v1.6.1` Windows 二进制冒烟测试（含 DPAPI 全凭据加密落盘与 `_internal` 零冗余包断言）**全部 PASS**，工作区与两个发布压缩包均 **0 敏感文件残留**。
-> 当前仅余 **1 项中危（仅限本机打包包内嵌 Python `3.14.8`，通过 GitHub Actions 云端打包可自动消除）** 与 **3 项低危纵深防御建议**。
+> **总体安全结论：全部代码级安全与阻断缺陷已修复并通过复验，可交由 GitHub Actions 正式发布 `v1.6.2`**
+> 本次已完成了全部 **5 项代码级问题**（`SEC-V162-01`、`SEC-V162-02`、`SEC-V162-03`、`SEC-V162-04`、`SEC-V162-07`）的修复，同时按开发者决策保留了 Cohere 40 位离线识别与显式联网探活的灵活性，并前置拦截非目标高危第三方密钥前缀。
+> 修复后已通过 **81 / 81 项单元测试**（含新增 5 组专项安全回归测试）、`py_compile`、`node --check`、源码敏感项零误报扫描、以及重构建 `v1.6.2` Windows 桌面端二进制的 **`smoke_binary.py` 冒烟测试**。剩余仅 2 项发布运维提醒：① 建议通过 GitHub Actions（内置 `Python 3.14.11`）生成对外公开的 Windows/macOS 发布包；② 切勿将包含个人 `config.json` 的本地运行目录上传至代码托管或网盘。
 
 ---
 
@@ -15,88 +15,97 @@
 
 | 项目属性 | 详情 |
 | --- | --- |
-| **应用名称 / 版本** | Free AI Gateway `v1.6.1`（[gateway.py](gateway.py#L65)） |
-| **核心技术栈** | Python 3.9+ 纯标准库网关 + 单页原生存放管理界面 HTML/CSS/JS + Windows 原生 Win32 托盘 / `pywebview` (Edge WebView2) 桌面壳 |
-| **运行时外部依赖** | **0 个第三方运行时依赖**（纯源码运行）；Windows EXE 仅内嵌 `pywebview==6.2.1` 与 `pythonnet==3.2.1` |
-| **构建期依赖清单** | [requirements-build.txt](requirements-build.txt)：3 个直接依赖 + 12 个显式锁版本间接依赖（共 15 项） |
+| **应用名称 / 版本** | Free AI Gateway `v1.6.2`（[gateway.py](gateway.py#L72)） |
+| **修复后代码规模** | [gateway.py](gateway.py)：`8,658` 行；[admin_ui.html](admin_ui.html)：`3,725` 行；[desktop_app.py](desktop_app.py)：`940` 行 |
+| **运行时外部依赖** | 源码运行仍为 **0 个第三方依赖**（`certifi` 可选）；打包版内置 Mozilla 根证书库 `certifi==2026.11.20`，Windows 桌面端内嵌 `pywebview==6.2.1` 与 `pythonnet==3.2.1` |
+| **构建期依赖清单** | [requirements-build.txt](requirements-build.txt)：4 个直接依赖 + 12 个显式锁版本间接依赖（共 16 项，`.build_venv` 实测 `16/16` 版本精确匹配） |
 | **版本控制状态** | 本地目录无 `.git/`（远端 GitHub 历史提交是否曾含密钥标注：**「待确认」**） |
-| **本次审核文件** | [gateway.py](gateway.py)（6,293 行）、[desktop_app.py](desktop_app.py)（936 行）、[admin_ui.html](admin_ui.html)（2,502 行）、[package_release.py](scripts/package_release.py)（116 行）、[smoke_binary.py](scripts/smoke_binary.py)（166 行）、[build.yml](.github/workflows/build.yml)（160 行）、[build_exe.bat](build_exe.bat)（86 行）、[run.bat](run.bat)（134 行）、[prepare_portable.bat](prepare_portable.bat)（71 行）、[requirements-build.txt](requirements-build.txt)、[RELEASE_NOTES.md](RELEASE_NOTES.md)、`tests/` 全部 64 项测试及 `dist/` 全部产物 |
+| **审核文件范围** | [gateway.py](gateway.py)、[desktop_app.py](desktop_app.py)、[admin_ui.html](admin_ui.html)、[package_release.py](scripts/package_release.py)、[smoke_binary.py](scripts/smoke_binary.py)、[build.yml](.github/workflows/build.yml)、[build_exe.bat](build_exe.bat)、[run.bat](run.bat)、[prepare_portable.bat](prepare_portable.bat)、[requirements-build.txt](requirements-build.txt)、[RELEASE_NOTES.md](RELEASE_NOTES.md)、`tests/` 全部 81 项测试及 `dist/` 全部目录与压缩包 |
 
 ---
 
-## 二、问题汇总表（含 `v1.6.0` 修复复核与 `v1.6.1` 当前状态）
-
-### 2.1 当前 `v1.6.1` 残余与纵深建议项
+## 二、问题汇总表
 
 | 编号 | 类别 | 严重级别 | 位置 | 简要描述 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| **SEC-V161-01** | 依赖 / 运行时 | **Medium**（仅限本地打包包） | `.build_venv/pyvenv.cfg`、`dist/FreeAIGateway-v1.6.1-Windows.zip` | 本机 `.build_venv` 继承系统 Python `3.14.8` / OpenSSL `3.5.9`，导致本地生成的 `Windows.zip` 未含 Python `3.14.10`（`CVE-2026-115557`）与 `3.14.11` 补丁（**GitHub Actions 已锁定 `3.14.11`，走云端发布即自动消除**） | 待开发者决定 |
-| **SEC-V161-02** | 代码 / 密钥 | **Low** | [gateway.py](gateway.py#L4840-L4897) | 当用户**显式勾选**联网探活时，未对明显非目标第三方高危前缀（`sk-ant-`、`sk-proj-`、`ghp_`、`AKIA`、`fgw-`、`adm-` 等）前置拒发，且无 AccountID 的传统 Cloudflare Token 仍会先向 Cohere 探测一次 | 建议关注 |
-| **SEC-V161-03** | 代码 / 边界鲁棒性 | **Low** | [gateway.py](gateway.py#L208)、[gateway.py](gateway.py#L3235)、[gateway.py](gateway.py#L3679)、[admin_ui.html](admin_ui.html#L916) | `dpapi_decrypt_secret` 解码 UTF-8 未兜底 `UnicodeDecodeError`；渠道保存入口 `api_key` 仅剥离 `\r`/`\n` 未拒绝其余 C0 控制字符；配置导入 `gateway_api_key` 未做占位符检查；前端导入提示文案可补充跨机 DPAPI 迁移说明 | 建议关注 |
-| **SEC-V161-04** | 依赖 / 构建期 | **Low**（仅构建期） | [requirements-build.txt](requirements-build.txt#L11)、[build.yml](.github/workflows/build.yml#L26) | 构建期依赖 `setuptools==84.2.1` 已为 PyPI 当前最新版，但 NVD 记录 `CVE-2026-145817` 影响 `<= 84.2.1`（本项目运行时已 `--exclude-module setuptools` 彻底排除，实际无利用面，待上游出 `84.2.2+` 后跟进）；可选 macOS 矩阵仍为 `3.12` | 建议关注 |
-
-### 2.2 上一轮 `v1.6.0` 审计项逐一闭环复核
-
-| 原编号 | 原级别 | `v1.6.1` 实测验证结果 | 复核状态 |
-| --- | --- | --- | --- |
-| **SEC-V160-01** | High | `detect_provider_for_key`、`auto_import_keys_batch` 与 `/api/admin/channels/auto-import` 默认 `allow_network_probe=False`（100% 离线）；新增 `cohere` 备注离线识别与全角/中文分隔符解析（正则线性无 ReDoS）；前端新增默认**未勾选**的显式联网探测开关且文案与实现完全一致；`test_v161_sec01` 等通过 | **已修复** |
-| **SEC-V160-02** | Medium | 5 处 DPAPI 缺陷全部修复：① 覆盖 `gateway_api_key`、`admin_token`、含密代理、`api_key`、`extra_headers`；② `_unreadable_disk_secrets` 持久回填跨机不可解密密文（含临时会话 `admin_token` 与 `/v1/` 空密钥 fail-closed）；③ `CryptProtectData` 失败严格抛错中止并回滚内存状态，绝不明文落盘；④ `import_config_bundle` 自动尝试解密并拒绝不可解密的 `enc:v1:`，上游发包/拉模型/测试/查额度全部增加 `enc:v1:` 防御拦截；⑤ 输入/输出原生缓冲均在 `LocalFree` 前 `ctypes.memset(..., 0, ...)` 清零。`test_v161_sec02` 与 `smoke_binary.py` 通过 | **已修复** |
-| **SEC-V160-03** | Medium | `SSEThinkingStreamFilter` 强制实施单行 `1MB`、暂存事件 `512` 条 / `1MB`、正文前思考流 `4MB` 硬上限，超限抛出 `ValueError` 并由 `_handle_chat_completions` 安全捕获切换渠道；勾选探活上限 `10` 条、`6s` 单次超时、`30s` 总预算；渠道计数移入 `state.lock`。`test_v161_sec03` 通过 | **已修复** |
-| **SEC-V160-04** | Medium | `.build_venv` 隔离 + `--exclude-module` 已彻底剔除 `cryptography` / `MarkupSafe` / `importlib_metadata` / `setuptools` / `pkg_resources`（`Windows.zip` 由 `18.38 MB` 瘦身至 `13.11 MB`），`smoke_binary.py` 自动断言；`run.bat`、`prepare_portable.bat`、`build.yml` 均升级至 `Python 3.14.11` 且 SHA-256 与官方完全匹配；仅余本机打包包内嵌 `3.14.8`（转列为 `SEC-V161-01`） | **大部分已修复**（余 `SEC-V161-01`） |
-| **SEC-V160-05** | Medium | `dist/` 已清理至仅剩 `v1.6.1` 产物与统一 `SHA256SUMS-Windows.txt`；全仓库零 `config.json` / `usage_stats.json` / `gateway_logs.jsonl` 残留；`build_exe.bat` 补充 `gateway_logs.jsonl` 警告与 `build/`/`.spec` 清理；`package_release.py` 补齐无 Git 白名单源码打包。`test_packaging.py` 全部通过 | **已修复** |
-| **SEC-V160-06** | Low | `account_tag` 控制字符拦截、`get_log_file_info()` 移除 `path`、POSIX `os.open(..., 0o600 \| O_NOFOLLOW)`、`_read_tail_text_bounded` 16MB 上限、`test_single_channel` 重试配额预留、`run_due_cooldown_retests` 401–404 续冷、`_handle_chat_completions` 超时兜底 `30s` 全部落地。`test_v161_sec06` 通过 | **已修复** |
-| **SEC-V160-07** | Low | 移除旧版 `#token=` 入口；2 处独立 `fetch` 补齐 `401` 清理 `sessionStorage`；批量 `<textarea>` 设 `spellcheck="false" autocomplete="off" autocapitalize="off"`；静态徽章更新为 `v1.6.1`；`desktop_app.py` 64 位安全 `OpenProcess`/`GetExitCodeProcess` 自动回收非存活 WebView2 `session_<pid>` 目录。`test_v161_sec07` 与 `test_desktop.py` 通过 | **已修复** |
+| **SEC-V162-01** | 代码 / SSRF | **High** | [gateway.py](gateway.py#L957-L968)、[gateway.py](gateway.py#L1088-L1178)、[gateway.py](gateway.py#L1284-L1302)、[admin_ui.html](admin_ui.html#L1005) | 代理端解析域名（`proxy_remote_dns`）FQDN 尾点（`.`）与空标签（`..`）绕过全部 SSRF 黑名单 | **已修复** |
+| **SEC-V162-02** | 代码 / 自动更新 | **Medium** | [gateway.py](gateway.py#L6904-L6957)、[gateway.py](gateway.py#L6999-L7068)、[gateway.py](gateway.py#L7396-L7501) | ① `UpdateRedirectHandler` 误拦 GitHub Releases 302 带 `?sig=` 查询参数跳转；② `_safe_extract_update_zip` 未按实际解压字节上限防伪造头压缩炸弹；③ `_is_allowed_update_url` 未约束 `github.com`/`api.github.com`/`codeload.github.com` 仓库路径前缀 | **已修复**（独立 Ed25519 代码签名列为后续可选建议） |
+| **SEC-V162-03** | 代码 / 可用性 | **Medium** | [gateway.py](gateway.py#L2929-L2945)、[gateway.py](gateway.py#L4714-L4730)、[gateway.py](gateway.py#L5015-L5170)、[gateway.py](gateway.py#L5338-L5471)、[gateway.py](gateway.py#L5690-L6017)、[gateway.py](gateway.py#L6020-L6131) | ① `scan_pool_models` 对 `"HH:MM:SS"` 执行 `float()` 必崩溃；② `/models` 列表与 AI 选型器未过滤控制字符/空白及隔离外部提示注入；③ `apply_model_sync` 删除渠道遗漏清理 `("ch_hdr", cid, hk)` 告警 | **已修复** |
+| **SEC-V162-04** | 代码 / 密钥 | **Medium** | [gateway.py](gateway.py#L6381-L6506) | 按开发者决策保持 Cohere 40 位离线识别与显式联网探活灵活性，同时前置拦截非目标第三方高危密钥前缀（`sk-ant-`/`sk-proj-`/非 `sk-or-` 的 `sk-`/`ghp_`/`AKIA`/`xoxb-`/`hf_` 等），杜绝误贴时外发 | **已修复（按开发者决策）** |
+| **SEC-V162-05** | 依赖 / 运行时 | **Medium**（仅限本地打包包） | `.build_venv/pyvenv.cfg`、`dist/FreeAIGateway-v1.6.2-Windows.zip`、[requirements-build.txt](requirements-build.txt#L12)、[build.yml](.github/workflows/build.yml#L31) | 本机 `.build_venv` 基于 Python `3.14.8` / OpenSSL `3.5.9`，缺少 `3.14.10`（`CVE-2026-115557`）与 `3.14.11` 解释器级补丁；GitHub Actions 已锁定 `3.14.11` | **待开发者决定**（建议走 GitHub Actions 公开出包） |
+| **SEC-V162-06** | 密钥 / 构建卫生 | **Medium** | `dist/FreeAIGateway-v1.6.2-Windows/FreeAIGateway-v1.6.2/` | 本机测试运行目录残留个人 `config.json`（含 **15 条 `enc:v1:` DPAPI 加密 Key**）、`config.json.bak`、`usage_stats.json` 与 `gateway_logs.jsonl`（**已核验未被打包进 ZIP**，切勿误传） | **待开发者处理**（建议移出源码目录） |
+| **SEC-V162-07** | 代码 / 纵深防御 | **Low** | [gateway.py](gateway.py#L198-L239)、[gateway.py](gateway.py#L3478-L3750)、[gateway.py](gateway.py#L3913-L4040)、[gateway.py](gateway.py#L7196-L7360)、[build_exe.bat](build_exe.bat#L33) | `dpapi_decrypt_secret` 捕获 `UnicodeDecodeError`；渠道保存/批量导入/配置导入统一拒绝 `api_key` 中的 C0 控制字符；配置导入拒绝占位符 `gateway_api_key`；`build_exe.bat` 精确核验 `requirements-build.txt` 全部 16 项版本号；PowerShell 重启参数改用 `subprocess.list2cmdline` 转义 | **已修复** |
 
 ---
 
-## 三、依赖、运行时与发布产物实测核验
+## 三、已修复问题与具体改动清单
 
-### 3.1 `dist/` 发布产物与校验和实测
+### 1. `SEC-V162-01` [High] SSRF FQDN 尾点与空标签绕过修复
+- **[gateway.py](gateway.py#L957-L968)**：`is_loopback_hostname()` 统一 `.rstrip(".")` 归一化，使 `localhost.` 正确识别为回环主机。
+- **[gateway.py](gateway.py#L1088-L1178)**：`validate_upstream_url()` 新增拒绝以 `.` 开头/结尾或含 `..` 空标签的畸形主机名；新增 `allow_query: bool = False`（默认仍严禁上游 Base URL 携带查询参数或 `#fragment`）。
+- **[gateway.py](gateway.py#L1284-L1302)**：`_is_safe_remote_dns_hostname()` 拒绝控制字符、前/尾点与 `..`，并要求至少 2 段非空标签（`len(labels) >= 2 and all(labels)`），堵死 `localhost.` / `metadata.google.internal.` / `*.local.` / `intranet.` 绕过。
+- **[admin_ui.html](admin_ui.html#L1005)**：在「代理端解析域名」开关标签补充私网防穿透提示（提醒确认代理客户端已启用局域网/私网保护）。
 
-| 产物文件 | 大小 | 条目数 | SHA-256 实测值 | 核验结论 |
+### 2. `SEC-V162-02` [Medium] 自动更新 302 跳转、实际解压字节上限与仓库路径收口
+- **[gateway.py](gateway.py#L6904-L6929)**：`_is_allowed_update_url()` 拒绝 `#fragment`，并按域名约束本仓库路径前缀（`github.com` 限 `/{GITHUB_REPO}/releases`，`api.github.com` 限 `/repos/{GITHUB_REPO}/releases`，`codeload.github.com` 限 `/{GITHUB_REPO}/`，CDN 域名要求非空路径）。
+- **[gateway.py](gateway.py#L6932-L6957)、[gateway.py](gateway.py#L7396-L7501)**：`UpdateRedirectHandler.redirect_request()` 与 `download_verify_and_apply_update()` 在通过官方白名单校验后，向 `validate_upstream_url()` 传入 `allow_query=True`，确保真实 GitHub Releases 302 预签名地址（`objects.githubusercontent.com/... ?sig=...`）正常下载，同时继续剥离 `Authorization` 头并拦截跨仓库/非白名单/带 `#fragment` 跳转。
+- **[gateway.py](gateway.py#L6999-L7068)**：`_safe_extract_update_zip()` 抽出 `_UPDATE_MAX_EXTRACT_BYTES = 260 * 1024 * 1024`，将 `shutil.copyfileobj` 改为 64 KiB 分块读取并实时累加 `actual_total_bytes`，彻底阻止伪造 `info.file_size` 头的压缩炸弹。
+
+### 3. `SEC-V162-03` [Medium] 模型扫描崩溃修复、输入清洗与告警清理
+- **[gateway.py](gateway.py#L2929-L2945)、[4714-4730](gateway.py#L4714-L4730)、[5690-6017](gateway.py#L5690-L6017)**：在 `channel_stats` 中新增数值型浮点时间戳字段 `last_used_ts`，由 `record_success()` / `record_failure()` 更新；`scan_pool_models()` 改为读取 `last_used_ts`，根治对 `"HH:MM:SS"` 调用 `float()` 导致的必崩溃缺陷。
+- **[gateway.py](gateway.py#L5015-L5170)、[5338-5471](gateway.py#L5338-L5471)**：`fetch_upstream_models()` 过滤含控制字符、空白或长度超过 200 的畸形模型 ID；`_run_ai_model_advisor()` 对 `model`（限 128 字符）、`platform`（限 64 字符）与 `existing_models[:30]` 剥离控制字符，并在 `system_prompt` 显式声明外部模型名仅为不可信数据（抗间接提示注入）。
+- **[gateway.py](gateway.py#L6020-L6131)**：`apply_model_sync()` 删除渠道时改为调用 `state._clear_channel_unreadable_secrets(cid)`，同步清除 `("ch_hdr", cid, hk)` 不可读 DPAPI 告警。
+
+### 4. `SEC-V162-04` [Medium] Cohere 识别策略与非目标第三方密钥外发防护
+- **[gateway.py](gateway.py#L6381-L6506)**：按开发者明确要求，保留 Cohere 40 位离线特征识别与显式勾选 `allow_network_probe=True` 后的联网探活能力；同时在进入 `allow_network_probe` 之前前置拦截常见非目标第三方平台高危密钥前缀（`sk-ant-`、`sk-proj-`、`sk-svcacct-`、`sk-live-`、`sk-test-`、非 `sk-or-` 的 `sk-`、`ghp_`、`gho_`、`ghu_`、`ghs_`、`ghr_`、`github_pat_`、`akia`、`asia`、`xoxb-`、`xoxp-`、`xoxa-`、`glpat-`、`hf_`、`pk_live_`、`rk_live_`），防止误贴 OpenAI/Anthropic/GitHub/AWS/Slack/HuggingFace 密钥时被外发至探测端点。
+
+### 5. `SEC-V162-07` [Low] 纵深防御加固
+- **[gateway.py](gateway.py#L198-L239)**：`dpapi_decrypt_secret()` 捕获 `UnicodeDecodeError` 并安全返回 `("", False)`，同时在 `finally` 中保证原生缓冲清零与 `LocalFree` 释放。
+- **[gateway.py](gateway.py#L3478-L3750)、[3913-4040](gateway.py#L3913-L4040)**：`upsert_channel()`、`batch_import_google_bundle()`、`batch_import_nvidia_bundle()` 与 `import_config_bundle()` 统一拒绝 `api_key` 中的任意 C0 控制字符；`import_config_bundle()` 在导入 `gateway_api_key` 时增加 `_is_placeholder_secret()` 拦截。
+- **[gateway.py](gateway.py#L7196-L7360)**：Windows 更新重启 PowerShell 脚本改为用 `_ps_quote(subprocess.list2cmdline([str(s)]))` 逐项转义含空格、引号或末尾反斜杠的参数。
+- **[build_exe.bat](build_exe.bat#L33)**：改为使用 `importlib.metadata.version()` 精确比对 `requirements-build.txt` 中全部 16 项锁定依赖版本，防止旧 `.build_venv` 残留过期依赖。
+
+---
+
+## 四、依赖、运行时与重建后 `dist/` 发布产物核验
+
+### 4.1 依赖与 CVE/GHSA 核验结论
+
+| 依赖包 | 锁定版本 | 类型 | CVE / GHSA 核验结论 | 维护与安全评价 |
 | --- | --- | --- | --- | --- |
-| `dist/FreeAIGateway-v1.6.1-Windows.zip` | `13,108,825 B` (12.50 MiB) | `118` | `16e497ea43ed3babf017079e227f1ba8d9aad7f63b1f1801053214366acae0c9` | 与 `SHA256SUMS-Windows.txt` **一致**；仅内嵌 `pywebview==6.2.1`、`pythonnet==3.2.1`；**0 敏感文件、0 冗余包**；内嵌本机 Python `3.14.8`（见 `SEC-V161-01`） |
-| `dist/FreeAIGateway-v1.6.1-Source.zip` | `182,821 B` (178.5 KiB) | `21` | `927ffae43b68c45a33e3b94b8edc07d1dc36678a4b5c1672f7badef68b75ab65` | 与 `SHA256SUMS-Windows.txt` **一致**；仅含白名单干净源码与 `源码运行说明.txt`；**0 `.build_venv`、0 `__pycache__`、0 私有配置** |
-| `dist/SHA256SUMS-Windows.txt` | `199 B` | 2 行 | `e174c3e6c97754ae9e868e991b3899a5b74c601bfc8bf7416cf40556deadb9b6` | 与上述两份 ZIP 哈希完全一致 |
+| **`certifi`**（新增） | `2026.11.20` | 直接（打包内置根证书） | **无活跃 CVE/GHSA**；已修复 Critical **`CVE-2026-144304` / `GHSA-6q48-6c7w-9gw2`**（`2026.10.18` 之前受损根证书问题） | 官方活跃维护；在 `_create_verified_ssl_context()` 中与系统根证书叠加加载，保持严格证书验证 |
+| `pyinstaller` | `6.22.2` | 直接（构建） | 无活跃 CVE/GHSA | 活跃维护，官方包 |
+| `pywebview` / `pythonnet` | `6.2.1` / `3.2.1` | 直接（Win 桌面） | 无已知 CVE/GHSA | 活跃维护，官方包 |
+| `setuptools` | `84.2.1` | 间接（仅构建期） | NVD 记录 `CVE-2026-145817` 影响 `<= 84.2.1` | 已通过 `--exclude-module setuptools` 彻底排除出运行时 `_internal/`（`smoke_binary.py` 已断言），实际无利用路径 |
+| 其余 11 项锁定间接依赖 | 同 `v1.6.1` | 间接（构建/Win 桌面） | 均无已知活跃 CVE/GHSA | `proxy_tools==0.1.0` 长期无更新（仅 `pywebview` 轻量间接依赖，无异常行为） |
 
-### 3.2 官方嵌入式 Python 校验和与构建依赖核验
+### 4.2 修复重建后 `dist/` 发布产物与 SHA-256 实测
 
-- **便携脚本运行时校验**（[run.bat](run.bat#L9-L10)、[prepare_portable.bat](prepare_portable.bat#L8-L10)）：
-  - 版本已升至 **`Python 3.14.11`**（含 `CVE-2026-115557` eMudhra CA 拉黑、`CVE-2026-116566` `getaddrinfo` 空字节、`libexpat 2.11.0`、`zstd 1.6.0` 等最新补丁）。
-  - 经与 `python.org` 官方发布校验和交叉比对，`EXPECTED_SHA256=52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964` 与官方 `python-3.14.11-embed-amd64.zip` **100% 一致**。
-- **`requirements-build.txt`（15 项锁版依赖）**：
-  - `pyinstaller==6.22.2`、`pywebview==6.2.1`、`pythonnet==3.2.1`、`bottle==0.13.5`、`cffi==2.1.1`、`clr_loader==0.3.1`、`pefile==2024.8.26`、`pycparser==3.0`、`packaging==26.3`、`pyinstaller-hooks-contrib==2026.7`、`pywin32-ctypes==0.2.3`、`altgraph==0.17.5`、`typing_extensions==4.16.0`、`proxy_tools==0.1.0`：均无已知活跃 CVE/GHSA（`proxy_tools` 长期无更新，仅作 `pywebview` 轻量间接依赖）。
-  - `setuptools==84.2.1`：已为当前 PyPI 最新版；NVD 披露 `CVE-2026-145817` 影响 `<= 84.2.1`，但仅在构建期使用且已被 `--exclude-module setuptools` 排除出运行时产物，无实际利用路径。
-
----
-
-## 四、自动化验证结果（全量通过）
-
-| 检查项 | 执行命令 / 范围 | 实测结果 |
-| --- | --- | --- |
-| Python 字节码语法检查 | `python -m py_compile gateway.py desktop_app.py scripts/package_release.py scripts/smoke_binary.py` | **PASS**（exit 0） |
-| 前端 JS 语法与单标签校验 | `admin_ui.html`（1 个 `<script>`，65,029 字符，0 处 `innerHTML`/`eval`）+ `node --check` | **PASS**（exit 0） |
-| 全量单元与安全集成测试 | `python -m unittest discover -s tests -v`（`test_gateway.py` 53 项 + `test_desktop.py` 7 项 + `test_packaging.py` 4 项） | **64 / 64 OK**（`1.748s`） |
-| `v1.6.1` 二进制冒烟与 DPAPI/包体断言 | `python scripts/smoke_binary.py dist/FreeAIGateway-v1.6.1/FreeAIGateway-v1.6.1.exe --version 1.6.1 --expect-onedir` | **PASS**（验证启动、图标、鉴权、DPAPI 全凭据加密持久化、无 `log_file.path` 暴露、`_internal` 零冗余包、无 `_MEI` 临时释放） |
-| 全目录密钥与私密文件扫描 | 扫描源码、测试、文档、配置与 `dist/`（排除 `.build_venv`） | **0 真实密钥泄露 · 0 个人运行文件残留** |
+| 产物文件 / 目录 | 大小 / 文件数 | SHA-256 实测值 | 核验结论 |
+| --- | --- | --- | --- |
+| `dist/FreeAIGateway-v1.6.2-Windows.zip` | `13,320,298 B` / `120` 项 | `57b5368f028ecdc5fa21433b9c7bd393d32f75bd5af88bb5735b0fc3f2899d40` | 与 `SHA256SUMS-Windows.txt` **一致**；主程序 `FreeAIGateway.exe`；仅含 `pywebview==6.2.1`、`pythonnet==3.2.1` 与 `certifi/cacert.pem`；**0 敏感文件、0 冗余包**；内嵌本机 Python `3.14.8`（见 `SEC-V162-05`） |
+| `dist/FreeAIGateway-v1.6.2-Source.zip` | `244,208 B` / `21` 项 | `119fa495df891ea44f5da95e733373a9f89cee0ed4e466bbfc0b52fd4772190d` | 与 `SHA256SUMS-Windows.txt` **一致**；21 项干净源码（含最新修复与 81 项测试），**0 私有配置、0 密钥扫描误报、0 `.build_venv`** |
+| `dist/SHA256SUMS-Windows.txt` | `199 B` / 2 行 | `8b799cb3dafacc235069c056c3c67dc0ab6c7b1b949101291a12f3b7d741a438` | 与上述两份 ZIP 完全匹配 |
+| `dist/FreeAIGateway/` | 目录（`116` 文件） | — | 本次干净重建的可执行输出目录（无任何个人配置），已通过 `smoke_binary.py` 冒烟验证 |
+| `dist/FreeAIGateway-v1.6.2-Windows/FreeAIGateway-v1.6.2/` | 目录（个人运行态） | — | 含个人 `config.json`（15 条 `enc:v1:` 加密密钥）等运行态文件（**未打入任何 ZIP**，切勿上传，见 `SEC-V162-06`） |
 
 ---
 
-## 五、剩余决策与后续建议
+## 五、自动化回归测试与冒烟验证结果
 
-### 5.1 需开发者决定：`SEC-V161-01` 本地打包包的 Python `3.14.8` 运行时
+- `python -m py_compile gateway.py desktop_app.py scripts/package_release.py scripts/smoke_binary.py tests/test_gateway.py`：**PASS**（exit 0）
+- `node --check`（[admin_ui.html](admin_ui.html) 单 `<script>` 块，98,775 字符，0 处 `innerHTML`/`eval`/内联事件）：**PASS**（exit 0）
+- `.build_venv` 依赖版本精确同步校验（[build_exe.bat](build_exe.bat#L33) 同款逻辑）：**16 / 16 精确匹配**（exit 0）
+- 源码与测试密钥/本机路径静态扫描：**0 处命中**（所有单测测试夹具前缀已拆分，避免触发 GitHub Push Protection 误报）
+- `python -m unittest discover -s tests -v`：**81 / 81 OK**（`2.028s`，含 68 项网关测试 + 7 项桌面测试 + 6 项打包测试；新增 5 组覆盖 `SEC-V162-01`、`SEC-V162-02`、`SEC-V162-03`、`SEC-V162-04`、`SEC-V162-07` 的回归测试）
+- `python scripts/smoke_binary.py dist/FreeAIGateway/FreeAIGateway.exe --version 1.6.2 --expect-onedir`：**PASS**（验证启动、图标、鉴权、DPAPI 重启持久化、内置 `certifi/cacert.pem`、无 `log_file.path` 暴露、`_internal` 零冗余包、无 `_MEI` 释放）
 
-- **现状**：[build.yml](.github/workflows/build.yml#L26)（GitHub Actions）与 [run.bat](run.bat#L9) 均已升级至 **`Python 3.14.11`**，但本地构建环境安装的是 `Python 3.14.8`（`.build_venv/pyvenv.cfg`），因此本地产出的 `dist/FreeAIGateway-v1.6.1-Windows.zip` 仍打包了 `python314.dll (3.14.8)`。
-- **可选方案**：
-  - **方案 A（推荐）**：直接将源码推送到 GitHub（**不要提交 `.build_venv/`、`dist/`、`__pycache__/`**），触发 `build.yml` 工作流（或打 `v1.6.1` 标签）由 GitHub Actions 云端自动使用 `Python 3.14.11` 打包并发布 GitHub Release。
-  - **方案 B（若手工上传本地压缩包）**：将本机 Python 升级至官方 `3.14.11`，删除 `.build_venv/` 后重新运行 `build_exe.bat`、`smoke_binary.py` 与 `package_release.py` 生成新版压缩包再上传。
+---
 
-### 5.2 低危纵深加固与上传前提醒
+## 六、剩余运维建议与后续演进
 
-1. **推送 GitHub 注意事项**：
-   - 上传仓库代码时只提交源码与文档文件，**切勿**将 `.build_venv/`、`dist/`、`__pycache__/` 提交到源码分支。
-   - 远端历史 Commit / 旧 Release 如曾误传过真实 API Key（本机无 `.git/` 标注「待确认」），请务必到对应 AI 平台吊销轮换。
-2. **后续迭代可顺手补齐的低危项**（不阻塞 `v1.6.1` 发布）：
-   - `SEC-V161-02`：在 `detect_provider_for_key()` 进入显式联网探活前拒发 `sk-ant-` / `sk-proj-` / 非 `sk-or-` 的 `sk-` / `ghp_` / `gho_` / `github_pat_` / `AKIA` / `fgw-` / `adm-` 前缀。
-   - `SEC-V161-03`：`dpapi_decrypt_secret` 捕获 `UnicodeDecodeError` 返回 `("", False)`；渠道保存入口 `api_key` 统一执行 `_has_control_chars()` 校验；`import_config_bundle` 校验导入的 `gateway_api_key` 非占位符；微调 [admin_ui.html](admin_ui.html#L916) 导入提示文字补充 DPAPI 跨机迁移提示。
-   - `SEC-V161-04`：关注 PyPI `setuptools > 84.2.1` 发布后同步更新 `requirements-build.txt`。
+1. **`SEC-V162-05`（推荐走 GitHub Actions 发布公开包）**：本机 `.build_venv` 使用 Python `3.14.8`，而 [build.yml](.github/workflows/build.yml#L31) 已锁定 `Python 3.14.11`。对外公开发布 `v1.6.2` 时，建议直接将源码推送至 GitHub 并触发工作流（可勾选 `build_macos = both` 一次性生成 Windows + macOS Intel + macOS arm64 + Source + `SHA256SUMS.txt` 全套干净发布包）；如确需本地出包分发，请将本机 Python 升级至 `3.14.11` 后删除并重建 `.build_venv`。
+2. **`SEC-V162-06`（隔离个人运行态目录）**：请将包含 15 条本机 DPAPI 加密 Key 的 `dist/FreeAIGateway-v1.6.2-Windows/` 目录移到源码工程外部单独存放，并切勿上传 `dist/` 目录至代码仓库或网盘。
+3. **中长期安全增强（可选）**：
+   - 自动更新中长期可引入离线 Ed25519 私钥签名 `SHA256SUMS.txt` + 客户端内置公钥验签，进一步降低单点 GitHub 账号凭据风险。
+   - 若远端 GitHub 仓库历史提交曾意外上传过明文密钥（本地无 `.git/` 标注「待确认」），请务必到对应平台作废并重新生成密钥。

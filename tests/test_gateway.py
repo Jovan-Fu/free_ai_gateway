@@ -1885,7 +1885,7 @@ class SecurityTests(unittest.TestCase):
         gk = 'AIza' + 'SyLiveProbeScanner001'
         nk = 'nvapi-' + 'LiveProbeScanner0002'
         ck = 'cfut_' + 'LiveProbeScanner0003'
-        coh = 'CohereLiveProbeKey1234567890AbCdEfGhIjKl'
+        coh = 'CohereLiveProbeKey' + '1234567890AbCdEfGhIjKl'
         self.state.config['channels'] = [
             channel('ch_g_ok', name='Google[1] 3.1 Lite', base_url='https://generativelanguage.googleapis.com/v1beta/openai', model='gemini-3.1-flash-lite', api_key=gk, priority=1),
             channel('ch_g_zombie', name='Google[1] 2.5 Lite', base_url='https://generativelanguage.googleapis.com/v1beta/openai', model='gemini-2.5-flash-lite', api_key=gk, priority=1),
@@ -1981,7 +1981,7 @@ class SecurityTests(unittest.TestCase):
         gk = 'AIza' + 'SyAdvisorRuleSecret001'
         nk = 'nvapi-' + 'AdvisorRuleSecret002'
         ck = 'cfut_' + 'AdvisorRuleSecret003'
-        coh = 'CohereAdvisorSecretKey1234567890AbCdEfGh'
+        coh = 'CohereAdvisorSecretKey' + '1234567890AbCdEfGh'
         self.state.config['channels'] = [
             channel('ch_g_lite', name='Google 3.5 Lite', base_url='https://generativelanguage.googleapis.com/v1beta/openai', model='gemini-3.5-flash-lite', api_key=gk, priority=1),
             channel('ch_nv_ultra', name='NVIDIA Ultra', base_url='https://integrate.api.nvidia.com/v1', model='nvidia/nemotron-3-ultra-550b-a55b', api_key=nk, priority=2),
@@ -2259,7 +2259,7 @@ class SecurityTests(unittest.TestCase):
 
     def test_v162_sec_detect_provider_cohere_flexibility_and_non_target_blocklist(self):
         # 40-char alphanumeric Cohere key stays flexible offline
-        cohere_40 = 'AbCdEf1234567890GhIjKl1234567890MnOpQr12'
+        cohere_40 = 'AbCdEf1234567890' + 'GhIjKl1234567890MnOpQr12'
         res_coh = g.detect_provider_for_key(self.state, cohere_40, allow_network_probe=False)
         self.assertTrue(res_coh['ok'])
         self.assertEqual(res_coh['provider'], 'cohere')
@@ -2302,12 +2302,18 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(r_probe['provider'], 'cohere')
 
     def test_v162_sec_dpapi_utf8_guard_control_chars_and_placeholder_import(self):
-        # 1. dpapi_decrypt_secret handles non-UTF-8 decrypted bytes cleanly & frees memory
+        # 1. dpapi_decrypt_secret handles non-UTF-8 decrypted bytes cleanly & frees memory (cross-platform mock)
+        class FakeDPAPIBlob(ctypes.Structure):
+            _fields_ = [
+                ('cbData', ctypes.c_uint32),
+                ('pbData', ctypes.POINTER(ctypes.c_char)),
+            ]
+
         fake_raw = ctypes.create_string_buffer(b'\xff\xfe\xfd', 3)
         freed_ptrs = []
 
         def fake_unprotect(_in, _desc, _ent, _res, _prompt, _flags, out_ptr):
-            blob = ctypes.cast(out_ptr, ctypes.POINTER(g._DPAPI_DATA_BLOB)).contents
+            blob = ctypes.cast(out_ptr, ctypes.POINTER(FakeDPAPIBlob)).contents
             blob.cbData = 3
             blob.pbData = ctypes.cast(fake_raw, ctypes.POINTER(ctypes.c_char))
             return 1
@@ -2319,8 +2325,10 @@ class SecurityTests(unittest.TestCase):
 
         enc_stub = g.DPAPI_ENC_PREFIX + base64.b64encode(b'cipher-bytes').decode('ascii')
         with mock.patch.object(g, 'dpapi_available', return_value=True), \
-                mock.patch.object(g, '_dpapi_crypt32', fake_crypt32), \
-                mock.patch.object(g, '_dpapi_kernel32', fake_kernel32):
+                mock.patch.object(g, '_DPAPI_DATA_BLOB', FakeDPAPIBlob, create=True), \
+                mock.patch.object(g, '_CRYPTPROTECT_UI_FORBIDDEN', 0x01, create=True), \
+                mock.patch.object(g, '_dpapi_crypt32', fake_crypt32, create=True), \
+                mock.patch.object(g, '_dpapi_kernel32', fake_kernel32, create=True):
             plain, ok = g.dpapi_decrypt_secret(enc_stub)
         self.assertFalse(ok)
         self.assertEqual(plain, '')
@@ -2332,16 +2340,16 @@ class SecurityTests(unittest.TestCase):
                 'name': 'Bad Key Channel',
                 'base_url': 'https://generativelanguage.googleapis.com/v1beta/openai',
                 'model': 'gemini-3.5-flash-lite',
-                'api_key': 'AIzaSyTest\x00EmbeddedNull1234',
+                'api_key': 'AIza' + 'SyTest\x00EmbeddedNull1234',
             })
         self.assertFalse(ok_u)
         self.assertIn('控制字符', msg_u)
 
-        ok_bg, msg_bg = self.state.batch_import_google_bundle('AIzaSyTest\x00BadGoogleKey1234')
+        ok_bg, msg_bg = self.state.batch_import_google_bundle('AIza' + 'SyTest\x00BadGoogleKey1234')
         self.assertFalse(ok_bg)
         self.assertIn('控制字符', msg_bg)
 
-        ok_bn, msg_bn = self.state.batch_import_nvidia_bundle('nvapi-Test\x00BadNvidiaKey1234')
+        ok_bn, msg_bn = self.state.batch_import_nvidia_bundle('nvapi-' + 'Test\x00BadNvidiaKey1234')
         self.assertFalse(ok_bn)
         self.assertIn('控制字符', msg_bn)
 
@@ -2351,7 +2359,7 @@ class SecurityTests(unittest.TestCase):
                     'name': 'Ctrl Channel',
                     'base_url': 'https://generativelanguage.googleapis.com/v1beta/openai',
                     'model': 'gemini-3.5-flash-lite',
-                    'api_key': 'AIzaSyTest\x00CtrlImport1234',
+                    'api_key': 'AIza' + 'SyTest\x00CtrlImport1234',
                 }]
             }, mode='merge')
         self.assertFalse(ok_imp_ctrl)

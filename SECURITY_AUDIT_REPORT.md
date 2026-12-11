@@ -84,8 +84,8 @@
 | 产物文件 / 目录 | 大小 / 文件数 | SHA-256 实测值 | 核验结论 |
 | --- | --- | --- | --- |
 | `dist/FreeAIGateway-v1.6.2-Windows.zip` | `13,320,298 B` / `120` 项 | `57b5368f028ecdc5fa21433b9c7bd393d32f75bd5af88bb5735b0fc3f2899d40` | 与 `SHA256SUMS-Windows.txt` **一致**；主程序 `FreeAIGateway.exe`；仅含 `pywebview==6.2.1`、`pythonnet==3.2.1` 与 `certifi/cacert.pem`；**0 敏感文件、0 冗余包**；内嵌本机 Python `3.14.8`（见 `SEC-V162-05`） |
-| `dist/FreeAIGateway-v1.6.2-Source.zip` | `244,208 B` / `21` 项 | `119fa495df891ea44f5da95e733373a9f89cee0ed4e466bbfc0b52fd4772190d` | 与 `SHA256SUMS-Windows.txt` **一致**；21 项干净源码（含最新修复与 81 项测试），**0 私有配置、0 密钥扫描误报、0 `.build_venv`** |
-| `dist/SHA256SUMS-Windows.txt` | `199 B` / 2 行 | `8b799cb3dafacc235069c056c3c67dc0ab6c7b1b949101291a12f3b7d741a438` | 与上述两份 ZIP 完全匹配 |
+| `dist/FreeAIGateway-v1.6.2-Source.zip` | `244,320 B` / `21` 项 | `1940684cfdf3a86e5c1005403587c37bfb78f2c85b655af4b9254b07cf89cffa` | 与 `SHA256SUMS-Windows.txt` **一致**；21 项干净源码（含最新修复与 81 项跨平台测试），**0 私有配置、0 密钥扫描误报、0 `.build_venv`** |
+| `dist/SHA256SUMS-Windows.txt` | `199 B` / 2 行 | `1578d619723b1e5fb0a114c49ef64dd97d8b8861419c54bdca7d4f75a1b45d3a` | 与上述两份 ZIP 完全匹配 |
 | `dist/FreeAIGateway/` | 目录（`116` 文件） | — | 本次干净重建的可执行输出目录（无任何个人配置），已通过 `smoke_binary.py` 冒烟验证 |
 | `dist/FreeAIGateway-v1.6.2-Windows/FreeAIGateway-v1.6.2/` | 目录（个人运行态） | — | 含个人 `config.json`（15 条 `enc:v1:` 加密密钥）等运行态文件（**未打入任何 ZIP**，切勿上传，见 `SEC-V162-06`） |
 

@@ -57,6 +57,7 @@ def main():
         dependencies=args.binary.parent/'_internal'
         if args.expect_onedir:
             assert dependencies.is_dir(), 'Directory bundle must include _internal'
+            assert (dependencies/'certifi'/'cacert.pem').is_file(), 'Directory bundle must include bundled certifi/cacert.pem root CAs'
             leaked = [
                 p.relative_to(dependencies).as_posix()
                 for p in dependencies.rglob('*')
@@ -158,6 +159,10 @@ def main():
             assert 'path' not in (snap.get('log_file') or {}), 'log_file must not expose host absolute path'
         finally:
             stop(process)
+    if sys.platform == 'darwin':
+        ctx = _gateway._create_verified_ssl_context()
+        ca_cnt = int((ctx.cert_store_stats() or {}).get('x509_ca', 0))
+        assert ca_cnt > 0, 'macOS SSLContext must load system root CAs (/etc/ssl/cert.pem)'
     print('PASS: startup, page/icons, authentication, restart persistence' +
           (', directory dependencies and no _MEI cache extraction' if args.expect_onedir else ''))
 

@@ -30,7 +30,7 @@ if not exist "%VENV_PY%" (
         exit /b 1
     )
 )
-"%VENV_PY%" -c "import PyInstaller, webview, pythonnet" >nul 2>nul
+"%VENV_PY%" -c "import PyInstaller, webview, pythonnet, certifi" >nul 2>nul
 if errorlevel 1 (
     echo [提示] 正在向隔离环境安装锁定构建依赖 (requirements-build.txt)...
     "%VENV_PY%" -m pip install -r requirements-build.txt
@@ -41,13 +41,15 @@ if errorlevel 1 (
     )
 )
 
-echo [2/3] 正在打包 Windows 桌面目录版 FreeAIGateway-v%APP_VER%（无黑框 + 内嵌窗口 + 系统托盘）...
+echo [2/3] 正在打包 Windows 桌面目录版 FreeAIGateway v%APP_VER%（无黑框 + 内嵌窗口 + 系统托盘）...
 "%VENV_PY%" -m PyInstaller --noconfirm --clean --onedir --noupx --windowed ^
     --icon "app.ico" ^
     --add-data "admin_ui.html;." ^
     --add-data "app.ico;." ^
     --hidden-import "clr" ^
     --hidden-import "pythonnet" ^
+    --hidden-import "certifi" ^
+    --collect-data "certifi" ^
     --collect-all "webview" ^
     --collect-all "pythonnet" ^
     --exclude-module "setuptools" ^
@@ -55,7 +57,7 @@ echo [2/3] 正在打包 Windows 桌面目录版 FreeAIGateway-v%APP_VER%（无�
     --exclude-module "cryptography" ^
     --exclude-module "markupsafe" ^
     --exclude-module "jinja2" ^
-    --name "FreeAIGateway-v%APP_VER%" ^
+    --name "FreeAIGateway" ^
     desktop_app.py
 
 if errorlevel 1 (
@@ -65,18 +67,18 @@ if errorlevel 1 (
 )
 
 if exist "%~dp0build" rmdir /s /q "%~dp0build"
-if exist "%~dp0FreeAIGateway-v%APP_VER%.spec" del /f /q "%~dp0FreeAIGateway-v%APP_VER%.spec"
+if exist "%~dp0FreeAIGateway.spec" del /f /q "%~dp0FreeAIGateway.spec"
 
 echo [3/3] 打包完成！
-echo 输出目录: %~dp0dist\FreeAIGateway-v%APP_VER%\
-echo 启动程序: %~dp0dist\FreeAIGateway-v%APP_VER%\FreeAIGateway-v%APP_VER%.exe
-if exist "%~dp0dist\FreeAIGateway-v%APP_VER%\config.json" (
+echo 输出目录: %~dp0dist\FreeAIGateway\
+echo 启动程序: %~dp0dist\FreeAIGateway\FreeAIGateway.exe
+if exist "%~dp0dist\FreeAIGateway\config.json" (
     echo [安全警告] 检测到输出目录中存在个人 config.json！分发给他人前请务必移除，避免泄露 API Key。
 )
-if exist "%~dp0dist\FreeAIGateway-v%APP_VER%\usage_stats.json" (
+if exist "%~dp0dist\FreeAIGateway\usage_stats.json" (
     echo [安全警告] 检测到输出目录中存在个人 usage_stats.json！分发前请移除。
 )
-if exist "%~dp0dist\FreeAIGateway-v%APP_VER%\gateway_logs.jsonl" (
+if exist "%~dp0dist\FreeAIGateway\gateway_logs.jsonl" (
     echo [安全警告] 检测到输出目录中存在本地运行日志 gateway_logs.jsonl！分发前请移除。
 )
 echo.

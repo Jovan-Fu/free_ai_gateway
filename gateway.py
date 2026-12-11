@@ -1,22 +1,24 @@
 # -*- coding: utf-8 -*-
 """
-Free AI Gateway v1.6.1 - 极简透明本地多免费 Key 轮询与故障转移网关
+Free AI Gateway v1.6.2 - 极简透明本地多免费 Key 轮询与故障转移网关
 特点：
-- 100% Python 官方标准库，零第三方依赖，源码透明可审，支持 PyInstaller 打包分发
+- 100% Python 官方标准库，零第三方依赖，源码透明可审，支持 PyInstaller 打包分发与 SHA-256 强校验一键在线自动更新
 - 仅监听本机 127.0.0.1，防公网暴露、防 SSRF、防 DNS Rebinding、防 CSRF、密钥脱敏 + Windows 原生 DPAPI 加密落盘
 - 统一 OpenAI 兼容接口 (/v1/chat/completions, /v1/models)，支持流式与非流式
-- 双调度模式：优先级速度优先轮询 + 可选智能均衡调度（权重 × 剩余额度 × 健康度 × 延迟惩罚）+ 超时阶梯重冷却 + 冷却到期后台自动复测恢复
-- 单框粘贴 Key 自动识别平台 + 本地多行/CSV 批量导入（不走公网表格防泄密）
-- 长对话与全球多语种聊天防护：完整上下文 + 中性防重聊守流程 + 关闭深度思考与剥离思考泄漏/复读死循环 + 全球防中外文混发
-- 实时额度与 30 天趋势监控：今日 RPD/RPM/Token + Cohere 月度 /1000 进度 + Cloudflare 每日 Neurons 折算 + 30 天历史走势 + 本地持久化日志 (gateway_logs.jsonl)
+- 双调度模式 + Google 高峰拥堵实时感知与随机比例分流 + 同 Key 失效联动熔断 + 超时阶梯重冷却 + 冷却到期后台自动复测恢复
+- 单框粘贴 Key 自动识别平台（含 Cohere 40 位无前缀 Key 本机离线直认）+ 本地多行/CSV 批量导入（不走公网表格防泄密）
+- 长对话与全球多语种聊天防护：完整上下文 + 防重聊守流程 + 关闭深度思考与剥离思考泄漏/复读死循环 + JSON 感知防中外文混发
+- 实时额度与 30 天趋势监控：今日 RPD/RPM/Token + Cohere 月度 /1000 进度 + Cloudflare 每日 Neurons 折算 + Google 24 小时拥堵统计 + 本地持久化日志
 """
 
 import base64
 import collections
+import concurrent.futures
 import copy
 import csv
 import ctypes
 import datetime
+import hashlib
 import hmac
 import http.server
 import http.client
@@ -24,12 +26,16 @@ import io
 import ipaddress
 import json
 import os
+import platform
+import random
 import re
 import secrets
+import shutil
 import socket
 import socketserver
 import ssl
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -38,6 +44,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
+import zipfile
 import zlib
 
 def get_runtime_dirs() -> tuple:
@@ -62,7 +69,19 @@ def configure_console_output():
             stream.reconfigure(encoding="utf-8", errors="replace")
 
 
-APP_VERSION = "1.6.1"
+APP_VERSION = "1.6.2"
+GITHUB_REPO = "Jovan-Fu/free_ai_gateway"
+UPDATE_ALLOWED_HOSTS = frozenset({
+    "api.github.com",
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "codeload.github.com",
+})
+MAX_UPDATE_ZIP_BYTES = 120 * 1024 * 1024  # 120 MB 上限，防异常超大更新包
+GOOGLE_PEAK_WINDOW_SECONDS = 600          # Google 高峰拥堵实时滑动窗口：10 分钟
+GOOGLE_PEAK_MIN_EVENTS = 4                # 至少 4 次样本后才触发自动拥堵判定
+GOOGLE_PEAK_CONGESTION_THRESHOLD = 0.35   # 近 10 分钟 429/503/超时比例 >= 35% 视为高峰堵车
 BASE_DIR, RESOURCE_DIR = get_runtime_dirs()
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 USAGE_PATH = os.path.join(BASE_DIR, "usage_stats.json")
@@ -405,9 +424,9 @@ PROVIDER_PORTALS = [
         "id": "google_ai_studio",
         "name": "Google AI Studio (Gemini API)",
         "region": "美国 Google",
-        "badge": "长提示词首选 · 最高 1,100 次/天",
-        "summary": "免绑卡、25万 TPM 超长上下文、实测最稳最快。同一个 Key 可建 7 条渠道：P1 放 4 Hydrogen / 3.8 / 3.6 / 3 Flash 正代与 3.5/3.1 Flash Lite（各 500 次/天，合计 P1 共 1,080 次/天），P3 放 2.5 Flash Lite 兜底。",
-        "key_url": "https://aistudio.google.com/apikey",
+        "badge": "长提示词首选 · 6 模型共 1,080 次/天",
+        "summary": "免绑卡、25万 TPM 超长上下文、实测最稳最快。同一个 Key 一键建 6 条 P1 在线免费渠道：4 Hydrogen / 3.8 / 3.6 / 3 Flash 正代（各 20 次/天）+ 3.5/3.1 Flash Lite（各 500 次/天，合计 1,080 次/天；已剔除下线的 2.5 Flash Lite）。",
+        "key_url": "https://aistudio.google.com/api-keys",
         "key_label": "去申请免费 Key",
         "quota_url": "https://aistudio.google.com/rate-limit",
         "quota_label": "查我账号所有免费模型与实时额度",
@@ -458,7 +477,7 @@ PROVIDER_PORTALS = [
         "name": "Groq Cloud",
         "region": "美国 Groq",
         "badge": "极速推理 · 返回实时剩余额度头",
-        "summary": "永久免费免绑卡，1,000 次/天但每分钟约 8K TPM / 每天 20 万 TPD，适合中短提示词或应急补位，响应头自带实时剩余额度。",
+        "summary": "永久免费免绑卡，新版免费主力模型 GPT-OSS 120B（100 次/天 · 10 RPM · 8K TPM · 20 万 TPD），仅适合中短提示词或应急补位，响应头自带实时剩余额度。",
         "key_url": "https://console.groq.com/keys",
         "key_label": "申请免费 Key",
         "quota_url": "https://console.groq.com/docs/rate-limits",
@@ -642,17 +661,6 @@ PROVIDER_PRESETS = [
         "use_proxy": True,
     },
     {
-        "provider": "google_25_flash_lite",
-        "portal_id": "google_ai_studio",
-        "label": "Google AI Studio - Gemini 2.5 Flash Lite (P3 备用 · 20次/天)",
-        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-        "model": "gemini-2.5-flash-lite",
-        "priority": 3,
-        "daily_limit": 20,
-        "rpm_limit": 10,
-        "use_proxy": True,
-    },
-    {
         "provider": "google_gemma4_31b",
         "portal_id": "google_ai_studio",
         "label": "Google AI Studio - Gemma 4 31B (P2 托管开源备选)",
@@ -719,14 +727,14 @@ PROVIDER_PRESETS = [
         "use_proxy": True,
     },
     {
-        "provider": "groq_llama",
+        "provider": "groq_gpt_oss_120b",
         "portal_id": "groq",
-        "label": "Groq - Llama 3.3 70B (P4 适合中短提示词 · 1000次/天)",
+        "label": "Groq - OpenAI GPT-OSS 120B (P4 仅中短提示词 · 100次/天 · 8K TPM)",
         "base_url": "https://api.groq.com/openai/v1",
-        "model": "llama-3.3-70b-versatile",
+        "model": "openai/gpt-oss-120b",
         "priority": 4,
-        "daily_limit": 1000,
-        "rpm_limit": 30,
+        "daily_limit": 100,
+        "rpm_limit": 10,
         "use_proxy": True,
     },
     {
@@ -764,9 +772,8 @@ PROVIDER_PRESETS = [
     },
 ]
 
-# Google AI Studio 7 个实测免费文本模型一键导入清单（总计 1,100 次/天）
-# P1: 4 个正代主力 + 2 个 500 次 Flash Lite 高额度稳速主力（合计 P1 共 1,080 次/天，严格优先于 P2 的 NVIDIA/Cohere）
-# P3: 2.5 Flash Lite 兜底（20 次/天）
+# Google AI Studio 6 个实测在线免费文本模型一键导入清单（全 P1 合计 1,080 次/天，已剔除 404 下线的 gemini-2.5-flash-lite）
+# P1: 4 个正代主力 + 2 个 500 次 Flash Lite 高额度稳速主力（严格优先于 P2 的 NVIDIA/Cohere）
 GOOGLE_FREE_BUNDLE = [
     ("Google - Gemini 4 Hydrogen", "gemini-4-hydrogen", 1, 20, 5),
     ("Google - Gemini 3.8 Flash", "gemini-3.8-flash", 1, 20, 5),
@@ -774,7 +781,6 @@ GOOGLE_FREE_BUNDLE = [
     ("Google - Gemini 3 Flash", "gemini-3-flash-preview", 1, 20, 5),
     ("Google - Gemini 3.5 Flash Lite", "gemini-3.5-flash-lite", 1, 500, 15),
     ("Google - Gemini 3.1 Flash Lite", "gemini-3.1-flash-lite", 1, 500, 15),
-    ("Google - Gemini 2.5 Flash Lite", "gemini-2.5-flash-lite", 3, 20, 10),
 ]
 
 # NVIDIA NIM 精选 3 款实测高速稳定欧美 1M 上下文模型一键导入清单（均设 P2 接力谷歌，每模型独立 ~40 RPM）
@@ -854,15 +860,17 @@ CONTEXT_GUARD_TEXT = (
     "Mandatory pre-reply checklist (highest priority):\n"
     "1. Read the full conversation history carefully; never repeat questions or re-cover topics already discussed or confirmed.\n"
     "2. Strictly follow the workflow step by step; execute only the current stage without skipping, simplifying, or merging steps.\n"
-    "3. Advance naturally to the next step based on existing conversation progress."
+    "3. Advance naturally to the next step based on existing conversation progress.\n"
+    "4. If the system prompt requires a structured JSON output format (such as `_chat` and `_tag`), strictly preserve that exact valid JSON structure."
 )
 LANGUAGE_GUARD_MARKER = "[FreeAIGateway-LanguageGuard]"
 LANGUAGE_GUARD_TEXT = (
     "\n\n[FreeAIGateway-LanguageGuard]\n"
-    "Language & direct-reply rule (highest priority): Reply ONLY in the single language used by the user "
+    "Language & direct-reply rule (highest priority): Write the customer-facing reply ONLY in the single language used by the user "
     "(or the single target language required by the workflow). NEVER mix languages, NEVER append translations, "
-    "bilingual subtitles, parenthetical explanations, workflow notes, or internal reasoning. "
-    "Output ONLY the final message meant for the recipient."
+    "bilingual subtitles, parenthetical explanations, workflow notes, internal `<tag>` markers, or reasoning into the customer-facing reply. "
+    "If the system prompt requires a structured JSON format (such as `{\"_chat\": ..., \"_tag\": ...}`), you MUST output strict valid JSON, "
+    "apply this single-language rule ONLY to the customer-facing message field (e.g. `_chat`), and keep internal tags strictly inside the tag field (e.g. `_tag`), NEVER in plain text."
 )
 
 
@@ -1129,8 +1137,8 @@ def validate_upstream_url(
             return False, "不允许本机 HTTP 地址"
         return True, u
 
-    if host in ("metadata.google.internal", "metadata", "metadata.goog", "instance-data"):
-        return False, f"安全拦截：禁止访问云元数据域名 ({host})"
+    if host in ("metadata.google.internal", "metadata", "metadata.goog", "instance-data") or host.endswith((".local", ".internal", ".localhost", ".lan", ".home.arpa")):
+        return False, f"安全拦截：禁止访问内网或云元数据域名 ({host})"
 
     if scheme != "https":
         return False, "非本机上游地址必须使用 https:// 协议"
@@ -1154,6 +1162,8 @@ def validate_upstream_url(
                 continue
             if _is_disallowed_remote_ip(resolved_ip):
                 return False, f"安全拦截：域名 {host} 解析到受限内网/回环/云元数据地址 ({resolved_ip})"
+    elif "." not in host:
+        return False, f"安全拦截：不允许通过代理访问单段内网主机名 ({host})"
 
     return True, u
 
@@ -1182,9 +1192,10 @@ def validate_proxy_url(proxy_url: str) -> tuple:
 class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     """严格防御重定向泄密与 SSRF：拒绝跨域重定向与 HTTPS->HTTP 协议降级"""
 
-    def __init__(self, using_proxy: bool = False):
+    def __init__(self, using_proxy: bool = False, proxy_remote_dns: bool = False):
         super().__init__()
         self.using_proxy = using_proxy
+        self.proxy_remote_dns = bool(proxy_remote_dns)
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         src_url = req.full_url
@@ -1207,7 +1218,7 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         ok, err = validate_upstream_url(
             resolved_new,
             allow_loopback_http=allow_local_http,
-            resolve_dns=True,
+            resolve_dns=not (self.using_proxy and self.proxy_remote_dns),
             using_proxy=self.using_proxy,
         )
         if not ok:
@@ -1225,16 +1236,83 @@ def _safe_connect_addresses(host: str, port: int) -> list:
     addresses = list(dict.fromkeys(info[4][0] for info in infos))
     if not addresses or any(_is_disallowed_remote_ip(ipaddress.ip_address(a)) for a in addresses):
         raise OSError("安全拦截：上游 DNS 地址不符合公网访问策略")
-    return addresses
+    ipv4_addrs = [a for a in addresses if ":" not in a]
+    ipv6_addrs = [a for a in addresses if ":" in a]
+    return ipv4_addrs + ipv6_addrs
+
+
+def _create_verified_ssl_context() -> ssl.SSLContext:
+    """
+    构造带完整根证书校验的 SSLContext（全平台严格校验，永不关闭证书验证）：
+    1. 默认继承系统证书库及 SSL_CERT_FILE / SSL_CERT_DIR；
+    2. 若内置/安装了 Mozilla 官方根证书库 certifi，无条件叠加加载（彻底根治老旧 macOS / 精简版 Windows 缺 GTS 等新根证书报错）；
+    3. macOS / Linux 下无条件叠加加载系统根证书文件（/etc/ssl/cert.pem 等），兼容单文件打包找不到构建机 OpenSSL 路径的问题。
+    """
+    ctx = ssl.create_default_context()
+    try:
+        import certifi  # 打包版内置 Mozilla 根证书数据；源码版无此包时静默跳过
+        ca_pem = certifi.where()
+        if ca_pem and os.path.isfile(ca_pem):
+            ctx.load_verify_locations(cafile=ca_pem)
+    except Exception:
+        pass
+    if os.name != "nt":
+        for ca_file in (
+            "/etc/ssl/cert.pem",
+            "/etc/ssl/certs/ca-certificates.crt",
+            "/etc/pki/tls/certs/ca-bundle.crt",
+            "/etc/ssl/ca-bundle.pem",
+        ):
+            if os.path.isfile(ca_file):
+                try:
+                    ctx.load_verify_locations(cafile=ca_file)
+                    break
+                except OSError:
+                    continue
+    return ctx
+
+
+def _is_safe_remote_dns_hostname(host: str) -> bool:
+    """校验走代理端域名解析（CONNECT hostname:443）时目标主机名必须为合法公网域名，绝不放行内网 IP/本机/元数据主机。"""
+    h = str(host or "").strip("[]").strip().lower()
+    if not h or is_loopback_hostname(h):
+        return False
+    if h in ("metadata.google.internal", "metadata", "metadata.goog", "instance-data"):
+        return False
+    if h.endswith((".local", ".internal", ".localhost", ".lan", ".home.arpa")):
+        return False
+    try:
+        ip = ipaddress.ip_address(h)
+        return not _is_disallowed_remote_ip(ip)
+    except ValueError:
+        return "." in h
 
 
 class PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, *args, proxy_remote_dns: bool = False, **kwargs):
+        self._proxy_remote_dns = bool(proxy_remote_dns)
+        super().__init__(*args, **kwargs)
+
     def connect(self):
         hostname = self._tunnel_host or self.host
         port = self._tunnel_port if self._tunnel_host else self.port
+        tunnel_host = self._tunnel_host
+
+        # 可选代理端域名解析模式（兼容 Clash / v2rayN 规则模式与 Fake-IP）：CONNECT 发送域名，TLS 仍严格校验原域名证书
+        if tunnel_host and self._proxy_remote_dns:
+            if not _is_safe_remote_dns_hostname(hostname):
+                raise OSError("安全拦截：代理隧道目标主机名不符合公网访问策略")
+            try:
+                http.client.HTTPConnection.connect(self)
+                self.sock = self._context.wrap_socket(self.sock, server_hostname=hostname)
+                return
+            except Exception:
+                self.close()
+                raise
+
         addresses = _safe_connect_addresses(hostname, port)
         original_create = self._create_connection
-        tunnel_host = self._tunnel_host
+        first_ipv4_err = None
         for index, address in enumerate(addresses):
             try:
                 if tunnel_host:
@@ -1247,9 +1325,16 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
                 self._tunnel_host = tunnel_host
                 self.sock = self._context.wrap_socket(self.sock, server_hostname=hostname)
                 return
-            except OSError:
+            except ssl.SSLError:
                 self.close()
+                raise
+            except OSError as exc:
+                self.close()
+                if first_ipv4_err is None and ":" not in address:
+                    first_ipv4_err = exc
                 if index == len(addresses) - 1:
+                    if ":" in address and first_ipv4_err is not None:
+                        raise first_ipv4_err from exc
                     raise
             finally:
                 self._tunnel_host = tunnel_host
@@ -1257,8 +1342,17 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
 
 
 class PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, context=None, proxy_remote_dns: bool = False):
+        super().__init__(context=context)
+        self._proxy_remote_dns = bool(proxy_remote_dns)
+
     def https_open(self, req):
-        return self.do_open(PinnedHTTPSConnection, req, context=self._context)
+        return self.do_open(
+            PinnedHTTPSConnection,
+            req,
+            context=self._context,
+            proxy_remote_dns=self._proxy_remote_dns,
+        )
 
 
 class LoopbackHTTPConnection(http.client.HTTPConnection):
@@ -1280,12 +1374,13 @@ class LoopbackHTTPHandler(urllib.request.HTTPHandler):
         return self.do_open(LoopbackHTTPConnection, req)
 
 
-def build_opener(proxy_url: str = "", bypass_env_proxy: bool = False):
+def build_opener(proxy_url: str = "", bypass_env_proxy: bool = False, proxy_remote_dns: bool = False):
     """构造带防跨域重定向保护与可选代理的 urllib Opener"""
-    ssl_ctx = ssl.create_default_context()
+    ssl_ctx = _create_verified_ssl_context()
+    use_remote_dns = bool(proxy_remote_dns) and not bypass_env_proxy
     handlers = [
-        SafeRedirectHandler(using_proxy=bool(proxy_url)),
-        PinnedHTTPSHandler(context=ssl_ctx),
+        SafeRedirectHandler(using_proxy=bool(proxy_url) or use_remote_dns, proxy_remote_dns=use_remote_dns),
+        PinnedHTTPSHandler(context=ssl_ctx, proxy_remote_dns=use_remote_dns),
         LoopbackHTTPHandler(),
     ]
     if proxy_url:
@@ -1513,7 +1608,23 @@ _CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u309f\u30
 _NON_CJK_LETTER_RE = re.compile(r"[^\W\d_\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u309f\u30a0-\u30ff]", re.UNICODE)
 _ASK_CHINESE_RE = re.compile(r"\b(?:chinese|mandarin|cantonese|hanzi|pinyin|zh-cn|zh-tw)\b|中文|汉语|漢語|普通话|华语", re.IGNORECASE)
 _BRACKET_NOTE_RE = re.compile(r"(?:\([^\n()]{1,260}\)|（[^\n（）]{1,260}）|\[[^\n\[\]]{1,260}\]|【[^\n【】]{1,260}】)")
+_ANGLE_TAG_RE = re.compile(r"(?:<[^\n<>]{1,80}>|＜[^\n＜＞]{1,80}＞)")
 _CN_META_LINE_RE = re.compile(r"^\s*(?:中文|翻译|译文|解释|说明|注|备注|回复|提示|下一步|阶段|步骤|参考翻译)\s*[:：]")
+_JSON_FENCE_RE = re.compile(r"^\s*(```(?:json|JSON)?[ \t]*\r?\n)([\s\S]*?)(\r?\n```)\s*$")
+_JSON_CUSTOMER_KEYS = frozenset({
+    "_chat", "chat", "reply", "message", "messages", "response",
+    "content", "text", "answer", "msg", "output", "body", "greeting",
+})
+_JSON_METADATA_KEYS = frozenset({
+    "_tag", "tag", "tags", "_tags", "label", "labels", "stage", "step",
+    "status", "intent", "category", "note", "notes", "_note", "remark",
+    "reason", "action", "metadata", "meta", "flag", "flags", "crm_tag",
+    "next_step", "state", "_state", "type", "code", "id",
+})
+_JSON_METADATA_SUFFIXES = (
+    "_tag", "_tags", "_note", "_notes", "_stage", "_step", "_status",
+    "_label", "_labels", "_intent", "_reason", "_meta", "_flag", "_flags",
+)
 
 
 def should_inject_disable_thinking(channel_base_url: str, target_model: str) -> bool:
@@ -1614,6 +1725,62 @@ def _extract_message_text(content) -> str:
     return ""
 
 
+def _parse_json_object_reply(text: str) -> tuple:
+    """尝试解析裸 JSON 对象或 ```json ... ``` 包裹的结构化回复；非合法 JSON 对象返回 (None, '', '')。"""
+    if not isinstance(text, str):
+        return None, "", ""
+    s = text.strip()
+    if not s:
+        return None, "", ""
+    prefix = ""
+    suffix = ""
+    raw_json = s
+    m = _JSON_FENCE_RE.match(s)
+    if m:
+        prefix = m.group(1)
+        raw_json = m.group(2).strip()
+        suffix = m.group(3)
+    if not (raw_json.startswith("{") and raw_json.endswith("}")):
+        return None, "", ""
+    try:
+        parsed = json.loads(raw_json)
+    except Exception:
+        return None, "", ""
+    if not isinstance(parsed, dict):
+        return None, "", ""
+    return parsed, prefix, suffix
+
+
+def _select_json_customer_keys(obj: dict) -> list:
+    """从结构化 JSON 回复中选出面向客户的文本字段，自动跳过 _tag / tag / stage 等内部元数据字段。"""
+    explicit = []
+    fallback = []
+    for k, v in obj.items():
+        if not isinstance(v, (str, list)):
+            continue
+        kl = str(k).strip().lower()
+        if kl in _JSON_CUSTOMER_KEYS:
+            explicit.append(k)
+        elif kl not in _JSON_METADATA_KEYS and not kl.endswith(_JSON_METADATA_SUFFIXES):
+            fallback.append(k)
+    return explicit if explicit else fallback
+
+
+def _extract_customer_facing_text(text: str) -> str:
+    """若文本为结构化 JSON（如 {"_chat": ..., "_tag": "<开场>"}），仅提取面向客户的正文字段。"""
+    obj, _, _ = _parse_json_object_reply(text)
+    if obj is None:
+        return text if isinstance(text, str) else ""
+    parts = []
+    for k in _select_json_customer_keys(obj):
+        v = obj.get(k)
+        if isinstance(v, str):
+            parts.append(v)
+        elif isinstance(v, list):
+            parts.extend(item for item in v if isinstance(item, str))
+    return "\n".join(parts)
+
+
 def conversation_allows_cjk(messages: list) -> bool:
     """
     自动判断当前对话本身是否为中文/日文对话（或客户明确要求翻译/学习中文）。
@@ -1632,7 +1799,7 @@ def conversation_allows_cjk(messages: list) -> bool:
         if role == "user":
             user_texts.append(txt)
         elif role == "assistant":
-            assistant_texts.append(txt)
+            assistant_texts.append(_extract_customer_facing_text(txt))
     if not user_texts:
         return True
 
@@ -1645,7 +1812,7 @@ def conversation_allows_cjk(messages: list) -> bool:
     if _ASK_CHINESE_RE.search(user_texts[-1]):
         return True
 
-    # 若用户目前只发了极短选项/数字/表情（如 "1" / "A" / "👍"），且历史助手回复原本就是中文/日文 -> 放行
+    # 若用户目前只发了极短选项/数字/表情（如 "1" / "A" / "👍"），且历史助手正文本身就是中文/日文 -> 放行
     non_cjk_letters = sum(len(_NON_CJK_LETTER_RE.findall(ut)) for ut in user_texts)
     if non_cjk_letters <= 2 and any(_CJK_RE.search(at) for at in assistant_texts):
         return True
@@ -1653,19 +1820,21 @@ def conversation_allows_cjk(messages: list) -> bool:
     return False
 
 
-def inspect_and_strip_cjk_leak(text: str) -> dict:
-    """
-    检测非中文/非日文对话回复中是否混入中文（中外文混发），并尝试保守剥离可清晰分离的中文注释/翻译段。
-    返回: {"has_leak": bool, "han_count": int, "clean_fallback": str}
-    - 若无法干净剥离（如纯中文回复或句中严重交错混杂），clean_fallback 为空串，网关将拒绝发出并切换渠道。
-    """
+def _inspect_and_strip_cjk_plain(text: str) -> dict:
+    """检测纯文本外语回复中是否混入中文注释/翻译/内部 <中文标签>，并尝试保守剥离。"""
     if not isinstance(text, str) or not text:
         return {"has_leak": False, "han_count": 0, "clean_fallback": ""}
     han_count = len(_HAN_RE.findall(text))
     if han_count == 0:
         return {"has_leak": False, "han_count": 0, "clean_fallback": text}
 
-    # 1. 移除括号内的中文翻译/注释（如 （中文翻译：...） / (意思是...) / 【说明：...】）
+    # 1. 移除含汉字的尖括号内部标签（如 <有网> / <已发小组链接> / ＜待进组＞），绝不误伤 <https://...> 等纯英文/URL 标签
+    def _strip_cn_angle_tag(m):
+        return "" if _HAN_RE.search(m.group(0)) else m.group(0)
+
+    cleaned = _ANGLE_TAG_RE.sub(_strip_cn_angle_tag, text)
+
+    # 2. 移除括号内的中文翻译/注释（如 （中文翻译：...） / (意思是...) / 【说明：...】）
     def _strip_cn_bracket(m):
         inner = m.group(0)[1:-1].strip()
         h = len(_HAN_RE.findall(inner))
@@ -1676,9 +1845,9 @@ def inspect_and_strip_cjk_leak(text: str) -> dict:
             return ""
         return m.group(0)
 
-    cleaned = _BRACKET_NOTE_RE.sub(_strip_cn_bracket, text)
+    cleaned = _BRACKET_NOTE_RE.sub(_strip_cn_bracket, cleaned)
 
-    # 2. 移除独立的中文旁白/流程说明/中文翻译行
+    # 3. 移除独立的中文旁白/流程说明/中文翻译行
     kept_lines = []
     for line in cleaned.splitlines():
         s = line.strip()
@@ -1702,6 +1871,63 @@ def inspect_and_strip_cjk_leak(text: str) -> dict:
     if not cleaned or _HAN_RE.search(cleaned) or len(cleaned) < 4 or not _NON_CJK_LETTER_RE.search(cleaned):
         return {"has_leak": True, "han_count": han_count, "clean_fallback": ""}
     return {"has_leak": True, "han_count": han_count, "clean_fallback": cleaned}
+
+
+def inspect_and_strip_cjk_leak(text: str) -> dict:
+    """
+    JSON 感知的中外文混发检测与保守清洗：
+    - 若回复是结构化 JSON（如 {"_chat": "...", "_tag": "<有网>"}），仅检查面向客户的正文字段（如 _chat），
+      原样保留 _tag 等内部元数据字段，绝不破坏 JSON 结构或留下非法尾随逗号；
+    - 若模型漏写 JSON 外壳直接把 <有网><已发小组链接> 拼在纯文本中，自动识别为混发并触发切渠道重试/剥离兜底。
+    返回: {"has_leak": bool, "han_count": int, "clean_fallback": str}
+    """
+    if not isinstance(text, str) or not text:
+        return {"has_leak": False, "han_count": 0, "clean_fallback": ""}
+
+    obj, prefix, suffix = _parse_json_object_reply(text)
+    if obj is not None:
+        target_keys = _select_json_customer_keys(obj)
+        cleaned_obj = copy.deepcopy(obj)
+        total_han = 0
+        any_leak = False
+        can_fallback = True
+        for k in target_keys:
+            val = cleaned_obj.get(k)
+            if isinstance(val, str):
+                res = _inspect_and_strip_cjk_plain(val)
+                if res["has_leak"]:
+                    any_leak = True
+                    total_han += res["han_count"]
+                    if res["clean_fallback"]:
+                        cleaned_obj[k] = res["clean_fallback"]
+                    else:
+                        can_fallback = False
+            elif isinstance(val, list):
+                new_list = []
+                for item in val:
+                    if isinstance(item, str):
+                        res = _inspect_and_strip_cjk_plain(item)
+                        if res["has_leak"]:
+                            any_leak = True
+                            total_han += res["han_count"]
+                            if res["clean_fallback"]:
+                                new_list.append(res["clean_fallback"])
+                            else:
+                                can_fallback = False
+                                new_list.append(item)
+                        else:
+                            new_list.append(item)
+                    else:
+                        new_list.append(item)
+                cleaned_obj[k] = new_list
+        if not any_leak:
+            return {"has_leak": False, "han_count": 0, "clean_fallback": text}
+        if can_fallback:
+            clean_json = prefix + json.dumps(cleaned_obj, ensure_ascii=False) + suffix
+            return {"has_leak": True, "han_count": total_han, "clean_fallback": clean_json}
+        return {"has_leak": True, "han_count": total_han, "clean_fallback": ""}
+
+    return _inspect_and_strip_cjk_plain(text)
 
 
 def sanitize_nonstream_chat_response(
@@ -2047,6 +2273,15 @@ def clean_openai_payload(
             msgs = apply_context_guard(msgs)
         if prevent_bilingual_leak:
             msgs = apply_language_guard(msgs)
+        # Google Gemini OpenAI 兼容接口严禁对话历史以 assistant (model) 轮结尾（否则 400 Requests ending with a model turn are not supported）
+        if (
+            channel_base_url
+            and _host_matches_domain(channel_base_url, "generativelanguage.googleapis.com")
+            and msgs
+            and isinstance(msgs[-1], dict)
+            and str(msgs[-1].get("role", "")).strip().lower() == "assistant"
+        ):
+            msgs = list(msgs) + [{"role": "user", "content": "Please continue naturally based on the conversation above."}]
         out["messages"] = msgs
 
     if disable_thinking and should_inject_disable_thinking(channel_base_url, target_model):
@@ -2087,6 +2322,25 @@ class GatewayState:
         self.daily_usage = self._load_daily_usage()
         self.rr_counters = collections.defaultdict(int)
         self.balanced_weights = {}
+        self.google_events = collections.deque(maxlen=400)
+        self.google_shed_count = 0
+        self.update_state = {
+            "status": "idle",
+            "current_version": APP_VERSION,
+            "latest_version": "",
+            "has_update": False,
+            "release_url": f"https://github.com/{GITHUB_REPO}/releases",
+            "release_notes": "",
+            "asset_name": "",
+            "asset_url": "",
+            "sha_url": "",
+            "checked_at": "",
+            "progress_percent": 0,
+            "message": "",
+            "error": "",
+        }
+        self._update_lock = threading.Lock()
+        self._shutdown_callback = None
         self.logs = collections.deque(maxlen=MAX_LOGS)
         self._persisted_log_count = 0
         self.total_requests = 0
@@ -2094,6 +2348,7 @@ class GatewayState:
         self.total_failed = 0
         self.started_at = time.time()
         self._bootstrap_codes = {}
+        self._key_group_salt = secrets.token_bytes(16)
         self._retest_stop_event = threading.Event()
         self._retest_thread = None
         self._load_persisted_logs()
@@ -2148,8 +2403,13 @@ class GatewayState:
             "admin_token": "adm-" + secrets.token_urlsafe(24),
             "require_api_key": True,
             "default_proxy": "",
+            "proxy_remote_dns": False,
             "request_timeout": 30,
             "routing_mode": "priority",
+            "google_peak_shed_enabled": True,
+            "google_peak_shed_mode": "auto",
+            "google_peak_shed_ratio": 50,
+            "auto_check_update": True,
             "auto_retest_cooldown": True,
             "encrypt_keys_dpapi": True,
             "max_history_messages": 0,
@@ -2672,6 +2932,9 @@ class GatewayState:
                 "remote_quota": {},
                 "retest_needed": False,
                 "retest_last_at": 0.0,
+                "retest_net_failures": 0,
+                "key_invalid": False,
+                "key_invalid_reason": "",
             }
         return self.channel_stats[ch_id]
 
@@ -2976,6 +3239,14 @@ class GatewayState:
                     cf_neurons_by_account[acc_key] += today_neurons
 
                 avg_lat = int(st["latency_sum_ms"] / st["latency_count"]) if st.get("latency_count") else int(st.get("last_latency_ms") or 0)
+                key_group = ""
+                if raw_key:
+                    host_norm = (parsed_u.hostname or "").lower()
+                    key_group = hmac.new(
+                        self._key_group_salt,
+                        f"{host_norm}\0{raw_key}".encode("utf-8"),
+                        hashlib.sha256,
+                    ).hexdigest()[:16]
 
                 channels_out.append({
                     "id": cid,
@@ -2983,6 +3254,7 @@ class GatewayState:
                     "provider": ch.get("provider", "custom"),
                     "base_url": base_url,
                     "api_key_masked": mask_secret(raw_key),
+                    "key_group": key_group,
                     "has_api_key": bool(raw_key),
                     "model": ch.get("model", ""),
                     "priority": int(ch.get("priority", 1)),
@@ -3011,6 +3283,8 @@ class GatewayState:
                     "status": {
                         "cooldown_left": cd_left,
                         "cooldown_reason": st["cooldown_reason"] if cd_left > 0 else "",
+                        "key_invalid": bool(st.get("key_invalid", False)),
+                        "key_invalid_reason": str(st.get("key_invalid_reason", "")),
                         "success_count": st["success_count"],
                         "fail_count": st["fail_count"],
                         "consecutive_failures": st["consecutive_failures"],
@@ -3035,8 +3309,13 @@ class GatewayState:
                 "gateway_api_key": self.config.get("gateway_api_key", ""),
                 "require_api_key": bool(self.config.get("require_api_key", True)),
                 "default_proxy": self.config.get("default_proxy", ""),
+                "proxy_remote_dns": bool(self.config.get("proxy_remote_dns", False)),
                 "request_timeout": int(self.config.get("request_timeout", 30)),
                 "routing_mode": self.config.get("routing_mode", "priority"),
+                "google_peak_shed_enabled": bool(self.config.get("google_peak_shed_enabled", True)),
+                "google_peak_shed_mode": str(self.config.get("google_peak_shed_mode", "auto")),
+                "google_peak_shed_ratio": int(self.config.get("google_peak_shed_ratio", 50)),
+                "auto_check_update": bool(self.config.get("auto_check_update", True)),
                 "auto_retest_cooldown": bool(self.config.get("auto_retest_cooldown", True)),
                 "encrypt_keys_dpapi": bool(self.config.get("encrypt_keys_dpapi", True)),
                 "dpapi_active": bool(self.config.get("encrypt_keys_dpapi", True)) and dpapi_available(),
@@ -3071,6 +3350,8 @@ class GatewayState:
                     "cloudflare_accounts": cf_accounts,
                 },
                 "daily_history": self.get_daily_history(HISTORY_DAYS),
+                "google_congestion": self.get_google_congestion_snapshot(),
+                "update": self.get_update_status(),
                 "channels": channels_out,
                 "presets": PROVIDER_PRESETS,
                 "portals": PROVIDER_PORTALS,
@@ -3105,9 +3386,26 @@ class GatewayState:
             self.config["default_proxy"] = clean_proxy
             if clean_proxy or data.get("clear_default_proxy"):
                 self._unreadable_disk_secrets.pop(("top", "default_proxy"), None)
+            self.config["proxy_remote_dns"] = bool(
+                data.get("proxy_remote_dns", self.config.get("proxy_remote_dns", False))
+            )
             self.config["request_timeout"] = clamp_int(data.get("request_timeout"), self.config["request_timeout"], 10, 300)
             req_mode = str(data.get("routing_mode", self.config.get("routing_mode", "priority"))).strip().lower()
             self.config["routing_mode"] = req_mode if req_mode in ("priority", "balanced") else "priority"
+            self.config["google_peak_shed_enabled"] = bool(
+                data.get("google_peak_shed_enabled", self.config.get("google_peak_shed_enabled", True))
+            )
+            shed_mode = str(data.get("google_peak_shed_mode", self.config.get("google_peak_shed_mode", "auto"))).strip().lower()
+            self.config["google_peak_shed_mode"] = shed_mode if shed_mode in ("auto", "always") else "auto"
+            self.config["google_peak_shed_ratio"] = clamp_int(
+                data.get("google_peak_shed_ratio", self.config.get("google_peak_shed_ratio", 50)),
+                int(self.config.get("google_peak_shed_ratio", 50)),
+                0,
+                80,
+            )
+            self.config["auto_check_update"] = bool(
+                data.get("auto_check_update", self.config.get("auto_check_update", True))
+            )
             self.config["auto_retest_cooldown"] = bool(
                 data.get("auto_retest_cooldown", self.config.get("auto_retest_cooldown", True))
             )
@@ -3179,11 +3477,12 @@ class GatewayState:
                 return False, clean_proxy
             use_proxy = bool(data.get("use_proxy", True))
             eff_proxy = clean_proxy or str(self.config.get("default_proxy", "")).strip()
+            remote_dns_on = bool(self.config.get("proxy_remote_dns", False)) and use_proxy
             ok_url, clean_url = validate_upstream_url(
                 data.get("base_url", ""),
                 allow_loopback_http=True,
-                resolve_dns=True,
-                using_proxy=bool(use_proxy and eff_proxy),
+                resolve_dns=not remote_dns_on,
+                using_proxy=bool(use_proxy and eff_proxy) or remote_dns_on,
             )
             if not ok_url:
                 return False, clean_url
@@ -3206,6 +3505,8 @@ class GatewayState:
             incoming_key = data.get("api_key", None)
             if isinstance(incoming_key, str) and incoming_key.strip().startswith(DPAPI_ENC_PREFIX):
                 return False, f"API Key 不能直接填入 DPAPI 加密密文（{DPAPI_ENC_PREFIX}...），请粘贴原始明文密钥"
+            if isinstance(incoming_key, str) and _is_local_gateway_secret(incoming_key):
+                return False, "检测到本机网关密钥（fgw- / adm-），请填写上游 AI 平台的 API Key，不要把本机网关密钥填进上游渠道"
 
             orig_config = copy.deepcopy(self.config)
             orig_stats = copy.deepcopy(self.channel_stats)
@@ -3261,6 +3562,9 @@ class GatewayState:
                 st["cooldown_until"] = 0.0
                 st["cooldown_reason"] = ""
                 st["consecutive_failures"] = 0
+                st["key_invalid"] = False
+                st["key_invalid_reason"] = ""
+                st["retest_net_failures"] = 0
                 saved_id = existing["id"]
                 action_label = "更新渠道"
             else:
@@ -3300,13 +3604,15 @@ class GatewayState:
             return True, saved_id
 
     def batch_import_google_bundle(self, api_key: str, account_tag: str = "", reuse_key_from_channel_id: str = "") -> tuple:
-        """一键导入 Google AI Studio 7 个免费文本模型（支持多账号标签并存，绝不误覆盖其他账号 Key）"""
+        """一键导入 Google AI Studio 6 个实测在线免费文本模型（全 P1 合计 1,080 次/天，支持多账号标签并存，绝不误覆盖其他账号 Key）"""
         clean_key = str(api_key or "").replace("\r", "").replace("\n", "").strip()
         tag = str(account_tag or "").strip()
         if _has_control_chars(tag):
             return False, "账号标签不能包含控制字符或换行符"
         if clean_key.startswith(DPAPI_ENC_PREFIX):
             return False, f"API Key 不能直接填入 DPAPI 加密密文（{DPAPI_ENC_PREFIX}...），请粘贴原始明文密钥"
+        if _is_local_gateway_secret(clean_key):
+            return False, "检测到本机网关密钥（fgw- / adm-），请粘贴 Google AI Studio 的 API Key（AIza... 或 AQ....）"
 
         google_base = "https://generativelanguage.googleapis.com/v1beta/openai"
         created = 0
@@ -3360,6 +3666,9 @@ class GatewayState:
                     st = self._ensure_stat(matched["id"])
                     st["cooldown_until"] = 0.0
                     st["cooldown_reason"] = ""
+                    st["key_invalid"] = False
+                    st["key_invalid_reason"] = ""
+                    st["retest_net_failures"] = 0
                     updated += 1
                 else:
                     channels.append({
@@ -3390,8 +3699,9 @@ class GatewayState:
 
             self._sync_dpapi_warning_flags()
             tag_msg = f"[{tag}] " if tag else ""
-            self.add_log("success", f"一键导入 Google 7 模型 {tag_msg}", detail=f"新增 {created} 条，更新 {updated} 条（P1 1,080 次/天 + P3 20 次/天）")
-            return True, f"导入成功！{tag_msg}新增 {created} 条、更新 {updated} 条 Google 免费模型（P1 主力含两个 500 次共 1,080 次/天 + P3 兜底 20 次/天）"
+            bundle_cnt = len(GOOGLE_FREE_BUNDLE)
+            self.add_log("success", f"一键导入 Google {bundle_cnt} 模型 {tag_msg}", detail=f"新增 {created} 条，更新 {updated} 条（全 P1 合计 1,080 次/天，已剔除下线模型）")
+            return True, f"导入成功！{tag_msg}新增 {created} 条、更新 {updated} 条 Google 在线免费模型（全 P1 含两个 500 次共 1,080 次/天）"
 
     def batch_import_nvidia_bundle(self, api_key: str, account_tag: str = "", reuse_key_from_channel_id: str = "") -> tuple:
         """一键导入 NVIDIA NIM 精选 3 个实测高速欧美长上下文大模型（每模型独立 ~40 RPM，支持多账号标签并存）"""
@@ -3401,6 +3711,8 @@ class GatewayState:
             return False, "账号标签不能包含控制字符或换行符"
         if clean_key.startswith(DPAPI_ENC_PREFIX):
             return False, f"API Key 不能直接填入 DPAPI 加密密文（{DPAPI_ENC_PREFIX}...），请粘贴原始明文密钥"
+        if _is_local_gateway_secret(clean_key):
+            return False, "检测到本机网关密钥（fgw- / adm-），请粘贴 NVIDIA NIM 的 API Key（nvapi-...）"
 
         nvidia_base = "https://integrate.api.nvidia.com/v1"
         created = 0
@@ -3452,6 +3764,9 @@ class GatewayState:
                     st = self._ensure_stat(matched["id"])
                     st["cooldown_until"] = 0.0
                     st["cooldown_reason"] = ""
+                    st["key_invalid"] = False
+                    st["key_invalid_reason"] = ""
+                    st["retest_net_failures"] = 0
                     updated += 1
                 else:
                     channels.append({
@@ -3496,8 +3811,13 @@ class GatewayState:
             settings_out = {
                 "require_api_key": bool(self.config.get("require_api_key", True)),
                 "default_proxy": self.config.get("default_proxy", ""),
+                "proxy_remote_dns": bool(self.config.get("proxy_remote_dns", False)),
                 "request_timeout": int(self.config.get("request_timeout", 30)),
                 "routing_mode": self.config.get("routing_mode", "priority"),
+                "google_peak_shed_enabled": bool(self.config.get("google_peak_shed_enabled", True)),
+                "google_peak_shed_mode": str(self.config.get("google_peak_shed_mode", "auto")),
+                "google_peak_shed_ratio": int(self.config.get("google_peak_shed_ratio", 50)),
+                "auto_check_update": bool(self.config.get("auto_check_update", True)),
                 "auto_retest_cooldown": bool(self.config.get("auto_retest_cooldown", True)),
                 "encrypt_keys_dpapi": bool(self.config.get("encrypt_keys_dpapi", True)),
                 "max_history_messages": int(self.config.get("max_history_messages", 0)),
@@ -3650,6 +3970,18 @@ class GatewayState:
                     rm = str(raw_settings["routing_mode"]).strip().lower()
                     if rm in ("priority", "balanced"):
                         validated_settings["routing_mode"] = rm
+                if "proxy_remote_dns" in raw_settings:
+                    validated_settings["proxy_remote_dns"] = bool(raw_settings["proxy_remote_dns"])
+                if "google_peak_shed_enabled" in raw_settings:
+                    validated_settings["google_peak_shed_enabled"] = bool(raw_settings["google_peak_shed_enabled"])
+                if "google_peak_shed_mode" in raw_settings:
+                    sm = str(raw_settings["google_peak_shed_mode"]).strip().lower()
+                    if sm in ("auto", "always"):
+                        validated_settings["google_peak_shed_mode"] = sm
+                if "google_peak_shed_ratio" in raw_settings:
+                    validated_settings["google_peak_shed_ratio"] = clamp_int(raw_settings["google_peak_shed_ratio"], 50, 0, 80)
+                if "auto_check_update" in raw_settings:
+                    validated_settings["auto_check_update"] = bool(raw_settings["auto_check_update"])
                 if "auto_retest_cooldown" in raw_settings:
                     validated_settings["auto_retest_cooldown"] = bool(raw_settings["auto_retest_cooldown"])
                 if "encrypt_keys_dpapi" in raw_settings:
@@ -3867,6 +4199,59 @@ class GatewayState:
             self.add_log("warning", "删除渠道", channel_name=removed_name)
             return True, "渠道已删除"
 
+    def batch_delete_channels(self, ch_ids: list) -> tuple:
+        if not isinstance(ch_ids, list) or not ch_ids:
+            return False, "请至少勾选一条要删除的渠道"
+        cleaned_ids = []
+        seen = set()
+        for raw in ch_ids:
+            cid = str(raw or "").strip()
+            if cid and cid not in seen:
+                seen.add(cid)
+                cleaned_ids.append(cid)
+        if not cleaned_ids:
+            return False, "请至少勾选一条要删除的渠道"
+        if len(cleaned_ids) > 200:
+            return False, "单次最多批量删除 200 条渠道"
+
+        target_set = set(cleaned_ids)
+        with self.lock:
+            channels = self.config.get("channels", [])
+            removed_names = []
+            removed_ids = []
+            new_list = []
+            for ch in channels:
+                cid = str(ch.get("id") or "")
+                if cid in target_set:
+                    removed_ids.append(cid)
+                    removed_names.append(ch.get("name", cid))
+                else:
+                    new_list.append(ch)
+            if not removed_ids:
+                return False, "未找到任何匹配的渠道"
+
+            orig_config = copy.deepcopy(self.config)
+            orig_stats = copy.deepcopy(self.channel_stats)
+            orig_unreadable = dict(self._unreadable_disk_secrets)
+            self.config["channels"] = new_list
+            for cid in removed_ids:
+                self.channel_stats.pop(cid, None)
+                self._clear_channel_unreadable_secrets(cid)
+            try:
+                self._save_config_atomic(self.config_path, self.config)
+            except OSError:
+                self.config = orig_config
+                self.channel_stats = orig_stats
+                self._unreadable_disk_secrets = orig_unreadable
+                self._sync_dpapi_warning_flags()
+                return False, "配置加密保存失败，已取消批量删除操作"
+
+            preview = "、".join(removed_names[:5])
+            if len(removed_names) > 5:
+                preview += f" 等 {len(removed_names)} 条"
+            self.add_log("warning", "批量删除渠道", detail=f"共删除 {len(removed_ids)} 条渠道：{preview}")
+            return True, f"已批量删除 {len(removed_ids)} 条渠道"
+
     def toggle_channel(self, ch_id: str, enabled: bool) -> tuple:
         with self.lock:
             for ch in self.config.get("channels", []):
@@ -3897,6 +4282,9 @@ class GatewayState:
                 st["cooldown_reason"] = ""
                 st["consecutive_failures"] = 0
                 st["retest_needed"] = False
+                st["retest_net_failures"] = 0
+                st["key_invalid"] = False
+                st["key_invalid_reason"] = ""
                 self.add_log("info", "重置单渠道冷却", channel_name=ch_id)
             else:
                 for st in self.channel_stats.values():
@@ -3904,7 +4292,73 @@ class GatewayState:
                     st["cooldown_reason"] = ""
                     st["consecutive_failures"] = 0
                     st["retest_needed"] = False
+                    st["retest_net_failures"] = 0
+                    st["key_invalid"] = False
+                    st["key_invalid_reason"] = ""
                 self.add_log("info", "一键重置全部冷却")
+
+    def register_shutdown_callback(self, callback):
+        with self.lock:
+            self._shutdown_callback = callback
+
+    def get_update_status(self) -> dict:
+        with self._update_lock:
+            return dict(self.update_state)
+
+    def _record_google_congestion_event(self, congested: bool):
+        """记录 Google 近 10 分钟实时拥堵窗口与 24 小时按小时统计（在 self.lock 持有时调用）。"""
+        now_m = time.monotonic()
+        self.google_events.append((now_m, bool(congested)))
+        cutoff = now_m - GOOGLE_PEAK_WINDOW_SECONDS
+        while self.google_events and self.google_events[0][0] < cutoff:
+            self.google_events.popleft()
+        hourly = self.daily_usage.setdefault("google_hourly", {})
+        hr_key = f"{datetime.datetime.now().hour:02d}"
+        bucket = hourly.setdefault(hr_key, {"ok": 0, "congested": 0})
+        if congested:
+            bucket["congested"] = int(bucket.get("congested", 0)) + 1
+        else:
+            bucket["ok"] = int(bucket.get("ok", 0)) + 1
+
+    def get_google_congestion_snapshot(self) -> dict:
+        with self.lock:
+            now_m = time.monotonic()
+            cutoff = now_m - GOOGLE_PEAK_WINDOW_SECONDS
+            while self.google_events and self.google_events[0][0] < cutoff:
+                self.google_events.popleft()
+            w_total = len(self.google_events)
+            w_cong = sum(1 for _, c in self.google_events if c)
+            rate = round(w_cong / float(w_total), 3) if w_total > 0 else 0.0
+            is_peak = bool(w_total >= GOOGLE_PEAK_MIN_EVENTS and rate >= GOOGLE_PEAK_CONGESTION_THRESHOLD)
+            raw_hourly = self.daily_usage.get("google_hourly") if isinstance(self.daily_usage.get("google_hourly"), dict) else {}
+            hourly_list = []
+            for h in range(24):
+                hk = f"{h:02d}"
+                b = raw_hourly.get(hk) if isinstance(raw_hourly.get(hk), dict) else {}
+                ok_c = int(b.get("ok", 0) or 0)
+                cg_c = int(b.get("congested", 0) or 0)
+                tot = ok_c + cg_c
+                hourly_list.append({
+                    "hour": hk,
+                    "ok": ok_c,
+                    "congested": cg_c,
+                    "total": tot,
+                    "rate": round(cg_c / float(tot), 3) if tot > 0 else 0.0,
+                })
+            return {
+                "window_minutes": GOOGLE_PEAK_WINDOW_SECONDS // 60,
+                "window_total": w_total,
+                "window_congested": w_cong,
+                "congestion_rate": rate,
+                "threshold": GOOGLE_PEAK_CONGESTION_THRESHOLD,
+                "is_peak": is_peak,
+                "shed_enabled": bool(self.config.get("google_peak_shed_enabled", True)),
+                "shed_mode": str(self.config.get("google_peak_shed_mode", "auto")),
+                "shed_ratio": int(self.config.get("google_peak_shed_ratio", 50)),
+                "shed_count": int(self.google_shed_count),
+                "current_hour": f"{datetime.datetime.now().hour:02d}",
+                "hourly": hourly_list,
+            }
 
     def reset_daily_usage(self, ch_id: str = ""):
         with self.lock:
@@ -4143,7 +4597,29 @@ class GatewayState:
             for prio in sorted(normal_ready.keys()):
                 ordered.extend(self._order_priority_group(prio, normal_ready[prio]))
 
-            return ordered, {"pinned": False, "routing_mode": "priority"}
+            # Google 高峰拥堵智能随机分流：仅在 P1 首个候选为 Google 且存在健康 P2 非 Google 渠道时按比例分流，两边互为故障兜底
+            peak_shed = False
+            shed_enabled = bool(self.config.get("google_peak_shed_enabled", True))
+            shed_ratio = max(0, min(80, int(self.config.get("google_peak_shed_ratio", 50))))
+            shed_mode = str(self.config.get("google_peak_shed_mode", "auto")).strip().lower()
+            if shed_enabled and shed_ratio > 0 and ordered and _host_matches_domain(ordered[0].get("base_url", ""), "generativelanguage.googleapis.com"):
+                shed_active = (shed_mode == "always") or (
+                    shed_mode == "auto" and self.get_google_congestion_snapshot().get("is_peak", False)
+                )
+                if shed_active:
+                    healthy_p2_alt = [
+                        c for c in ordered
+                        if int(c.get("priority", 1)) == 2
+                        and not _host_matches_domain(c.get("base_url", ""), "generativelanguage.googleapis.com")
+                        and int(self._ensure_stat(c["id"]).get("consecutive_failures") or 0) == 0
+                    ]
+                    if healthy_p2_alt and (random.random() * 100.0) < shed_ratio:
+                        alt_ids = {c["id"] for c in healthy_p2_alt}
+                        ordered = healthy_p2_alt + [c for c in ordered if c["id"] not in alt_ids]
+                        self.google_shed_count += 1
+                        peak_shed = True
+
+            return ordered, {"pinned": False, "routing_mode": "priority", "peak_shed": peak_shed}
 
     def _daily_dispatch_count(self, ch_id: str) -> int:
         entry = self._get_today_entry(ch_id)
@@ -4218,6 +4694,9 @@ class GatewayState:
             st["cooldown_until"] = 0.0
             st["cooldown_reason"] = ""
             st["retest_needed"] = False
+            st["retest_net_failures"] = 0
+            st["key_invalid"] = False
+            st["key_invalid_reason"] = ""
             st["last_status"] = 200
             st["last_error"] = ""
             st["last_latency_ms"] = latency_ms
@@ -4255,6 +4734,8 @@ class GatewayState:
                 neurons_add = estimate_cloudflare_neurons(model, p_tok, c_tok)
                 if neurons_add > 0:
                     today_entry["neurons"] = round(float(today_entry.get("neurons", 0.0)) + neurons_add, 2)
+            if ch_obj and _host_matches_domain(ch_obj.get("base_url", ""), "generativelanguage.googleapis.com"):
+                self._record_google_congestion_event(congested=False)
 
             m_entry = self._get_month_entry(ch_id)
             m_entry["requests"] = int(m_entry.get("requests", 0)) + 1
@@ -4276,7 +4757,38 @@ class GatewayState:
                 detail_parts.append(f"已裁剪{trimmed_count}条旧历史")
             self.add_log("success", "调用成功", channel_name=ch_name, model=model, status=200, latency_ms=latency_ms, detail=" | ".join(detail_parts))
 
-    def record_failure(self, ch_id: str, ch_name: str, model: str, status_code: int, err_msg: str, latency_ms: int, retry_after_sec: int = 0, resp_headers: dict = None):
+    def _classify_key_invalidation(self, status_code: int, err_low: str) -> tuple:
+        """判断错误是否属于整把 API Key 失效 / 项目无免费额度（需要同 Key 全部渠道联动熔断）。"""
+        if status_code == 401:
+            return True, "HTTP 401 密钥无效或已被吊销"
+        if status_code == 403 and any(
+            kw in err_low
+            for kw in (
+                "free tier is not available",
+                "enable billing",
+                "set up billing",
+                "api key not valid",
+                "permission_denied",
+                "account is suspended",
+                "account has been disabled",
+                "invalid api key",
+            )
+        ):
+            return True, "HTTP 403 项目无免费额度或账号受限"
+        if status_code == 400 and any(
+            kw in err_low
+            for kw in (
+                "api_key_invalid",
+                "please pass a valid api key",
+                "api key not valid",
+                "invalid api key",
+                "api key expired",
+            )
+        ):
+            return True, "HTTP 400 API Key 无效或已过期"
+        return False, ""
+
+    def record_failure(self, ch_id: str, ch_name: str, model: str, status_code: int, err_msg: str, latency_ms: int, retry_after_sec: int = 0, resp_headers: dict = None, allow_retest_override=None):
         with self.lock:
             sec_list = self.collect_all_secrets()
             clean_msg = sanitize_error_text(err_msg, 180, secrets_to_redact=sec_list)
@@ -4302,8 +4814,15 @@ class GatewayState:
                 or "timed out" in err_low
                 or "timeout" in err_low
             )
+            key_invalid, invalid_label = self._classify_key_invalidation(status_code, err_low)
 
-            if status_code == 429:
+            if key_invalid:
+                cd_sec = cd_auth
+                reason = f"{invalid_label} ({cd_sec // 60}m)"
+                st["retest_needed"] = False
+                st["key_invalid"] = True
+                st["key_invalid_reason"] = invalid_label
+            elif status_code == 429:
                 cd_sec = max(cd_429, min(retry_after_sec, 600)) if retry_after_sec > 0 else cd_429
                 reason = f"429 限流/配额耗尽 ({cd_sec}s)"
                 st["retest_needed"] = True
@@ -4329,14 +4848,52 @@ class GatewayState:
                 reason = f"HTTP {status_code or 'NET'} 异常 ({cd_sec}s)"
                 st["retest_needed"] = status_code in (0, 500, 502, 503)
 
+            if allow_retest_override is not None:
+                st["retest_needed"] = bool(allow_retest_override)
+
             st["cooldown_until"] = now + cd_sec
             st["cooldown_reason"] = reason
+
+            ch_obj = None
+            for item in self.config.get("channels", []):
+                if item.get("id") == ch_id:
+                    ch_obj = item
+                    break
+
+            # Google 实时拥堵窗口与 24 小时拥堵热力统计（429 / 503 / 超时记为拥堵）
+            if ch_obj and _host_matches_domain(ch_obj.get("base_url", ""), "generativelanguage.googleapis.com"):
+                if status_code in (429, 503) or is_timeout:
+                    self._record_google_congestion_event(congested=True)
+
+            # 同 Key 失效联动熔断：避免同一把失效 Key 的 6~7 个兄弟模型轮流撞墙拖慢消息响应
+            cascaded = 0
+            if key_invalid and ch_obj and ch_obj.get("api_key"):
+                bad_key = ch_obj.get("api_key")
+                bad_host = (urllib.parse.urlparse(ch_obj.get("base_url", "")).hostname or "").lower()
+                for sibling in self.config.get("channels", []):
+                    sid = sibling.get("id", "")
+                    if not sid or sid == ch_id or not sibling.get("enabled", True):
+                        continue
+                    sib_host = (urllib.parse.urlparse(sibling.get("base_url", "")).hostname or "").lower()
+                    if sibling.get("api_key") == bad_key and sib_host == bad_host:
+                        sst = self._ensure_stat(sid)
+                        sst["cooldown_until"] = max(float(sst.get("cooldown_until") or 0.0), now + cd_sec)
+                        sst["cooldown_reason"] = f"{invalid_label} ({cd_sec // 60}m · 同Key联动熔断)"
+                        sst["key_invalid"] = True
+                        sst["key_invalid_reason"] = invalid_label
+                        sst["retest_needed"] = False
+                        sst["last_status"] = status_code
+                        sst["last_error"] = clean_msg
+                        cascaded += 1
+
             self._record_history_day(ok=False)
             try:
                 self._save_json_atomic(self.usage_path, self.daily_usage)
             except Exception:
                 pass
             self.add_log("error", "失败并切换", channel_name=ch_name, model=model, status=status_code, latency_ms=latency_ms, detail=f"{reason}: {clean_msg}")
+            if cascaded > 0:
+                self.add_log("warning", "同Key联动熔断", channel_name=ch_name, model=model, status=status_code, detail=f"检测到同 Key 失效（{invalid_label}），已同步熔断同平台共享此 Key 的其余 {cascaded} 条渠道，停止无效试错")
 
 
 def resolve_channel_proxy(channel: dict, default_proxy: str) -> tuple:
@@ -4353,14 +4910,15 @@ def resolve_channel_proxy(channel: dict, default_proxy: str) -> tuple:
     return "", False
 
 
-def open_upstream_request(channel: dict, payload: dict, timeout: int, default_proxy: str):
+def open_upstream_request(channel: dict, payload: dict, timeout: int, default_proxy: str, proxy_remote_dns: bool = False):
     """向上游发送 POST 请求并返回 (status_code, headers_dict, response_obj_or_error_body, retry_after_sec)"""
     proxy_url, bypass_env = resolve_channel_proxy(channel, default_proxy)
+    remote_dns_on = (bool(proxy_remote_dns) or bool(channel.get("_proxy_remote_dns", False))) and not bypass_env
     ok_url, clean_base = validate_upstream_url(
         channel.get("base_url", ""),
         allow_loopback_http=True,
-        resolve_dns=True,
-        using_proxy=bool(proxy_url),
+        resolve_dns=not remote_dns_on,
+        using_proxy=bool(proxy_url) or remote_dns_on,
     )
     if not ok_url:
         return 0, {}, clean_base, 0
@@ -4391,7 +4949,7 @@ def open_upstream_request(channel: dict, payload: dict, timeout: int, default_pr
             continue
         headers[k_str] = v_str
 
-    opener = build_opener(proxy_url=proxy_url, bypass_env_proxy=bypass_env)
+    opener = build_opener(proxy_url=proxy_url, bypass_env_proxy=bypass_env, proxy_remote_dns=remote_dns_on)
     req = urllib.request.Request(endpoint, data=body_bytes, headers=headers, method="POST")
 
     try:
@@ -4417,7 +4975,13 @@ def open_upstream_request(channel: dict, payload: dict, timeout: int, default_pr
                 pass
         return code, resp_headers, err_body, retry_after
     except Exception as e:
-        return 0, {}, str(e), 0
+        err_str = str(e)
+        err_low = err_str.lower()
+        if "remote end closed connection without response" in err_low:
+            err_str = f"{err_str}（提示：代理连接被直接断开，请检查节点是否在线、是否误填 SOCKS5 端口，或在【设置】勾选「代理端解析域名」）"
+        elif "certificate_verify_failed" in err_low or "unable to get local issuer certificate" in err_low:
+            err_str = f"{err_str}（提示：HTTPS 证书校验失败，请确认本机系统日期时间准确、升级至 v1.6.2 内置根证书版，或检查代理/杀毒软件是否开启了 HTTPS 解密拦截）"
+        return 0, {}, err_str, 0
 
 
 def fetch_upstream_models(state: GatewayState, body: dict) -> dict:
@@ -4435,6 +4999,7 @@ def fetch_upstream_models(state: GatewayState, body: dict) -> dict:
 
     with state.lock:
         default_proxy = state.config.get("default_proxy", "")
+        proxy_remote_dns = bool(state.config.get("proxy_remote_dns", False))
         timeout = min(25, int(state.config.get("request_timeout", 25)))
 
     temp_ch = {
@@ -4443,11 +5008,12 @@ def fetch_upstream_models(state: GatewayState, body: dict) -> dict:
         "proxy_url": clean_p,
     }
     proxy_url, bypass_env = resolve_channel_proxy(temp_ch, default_proxy)
+    remote_dns_on = proxy_remote_dns and not bypass_env
     ok_url, clean_base = validate_upstream_url(
         base_url,
         allow_loopback_http=True,
-        resolve_dns=True,
-        using_proxy=bool(proxy_url),
+        resolve_dns=not remote_dns_on,
+        using_proxy=bool(proxy_url) or remote_dns_on,
     )
     if not ok_url:
         return {"ok": False, "models": [], "message": clean_base}
@@ -4485,7 +5051,7 @@ def fetch_upstream_models(state: GatewayState, body: dict) -> dict:
     else:
         endpoint = build_models_endpoint(clean_base)
 
-    opener = build_opener(proxy_url=proxy_url, bypass_env_proxy=bypass_env)
+    opener = build_opener(proxy_url=proxy_url, bypass_env_proxy=bypass_env, proxy_remote_dns=remote_dns_on)
     headers = {"Accept": "application/json", "User-Agent": f"FreeAIGateway/{APP_VERSION}"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -4558,7 +5124,10 @@ def fetch_upstream_models(state: GatewayState, body: dict) -> dict:
                 "message": f"在线目录拉取受限 (HTTP {e.code})，已为你载入 Cloudflare 常用免费聊天模型",
             }
         sec_list = state.collect_all_secrets([api_key])
-        return {"ok": False, "models": [], "message": f"HTTP {e.code}: {sanitize_error_text(err_txt, 180, secrets_to_redact=sec_list)}"}
+        clean_err = sanitize_error_text(err_txt, 180, secrets_to_redact=sec_list)
+        if e.code == 403 and _host_matches_domain(clean_base, "api.groq.com") and ("access denied" in clean_err.lower() or "network settings" in clean_err.lower()):
+            clean_err += "（Groq 拦截了当前代理出口 IP/地区，建议切换美国或欧洲代理节点后重试）"
+        return {"ok": False, "models": [], "message": f"HTTP {e.code}: {clean_err}"}
     except Exception as e:
         sec_list = state.collect_all_secrets([api_key])
         if is_cloudflare:
@@ -4568,6 +5137,962 @@ def fetch_upstream_models(state: GatewayState, body: dict) -> dict:
                 "message": f"网络拉取失败 ({sanitize_error_text(str(e), 80, secrets_to_redact=sec_list)})，已载入 Cloudflare 常用模型",
             }
         return {"ok": False, "models": [], "message": f"拉取失败: {sanitize_error_text(str(e), 180, secrets_to_redact=sec_list)}"}
+
+
+_NON_CHAT_MODEL_KEYWORDS = (
+    "embed", "rerank", "whisper", "tts", "audio", "speech", "transcrib",
+    "imagen", "veo", "lyria", "-image", "image-gen", "nano-banana",
+    "robotics", "computer-use", "moderation", "safeguard", "nemoguard",
+    "llama-guard", "guard-", "-guard", "shield",
+    "bge-", "e5-", "aqa", "live-", "-live", "deep-research",
+    "reasoning", "paligemma", "kosmos", "deplot", "vila", "clip",
+    "flux", "sdxl", "diffusion", "canary", "parakeet", "riva",
+    "fastpitch", "hifigan", "corrdiff", "fourcastnet", "alphafold",
+    "boltz", "diffdock", "molmim", "genmol", "protein", "bionemo",
+    "cosmos", "omniverse", "maxine", "audio2face", "reward", "ocr",
+    "parse", "translate", "vision-only", "safety",
+    # 各平台实测筛出的非聊天工具/决策/检测/分类/代码补全/LoRA 模型
+    "decision", "decider", "detector", "calibration", "classifier",
+    "gliner", "-pii", "starcoder", "phonellm", "-lora",
+    "-video", "video-", "mistral-large-4-1t", "inkling-2-small",
+)
+_GOOGLE_NON_FREE_HINTS = (
+    "-pro", "gemini-4-carbon", "gemini-4-neon", "gemini-4-argon", "omni", "ultra",
+)
+_GOOGLE_RETIRED_PREFIXES = (
+    "gemini-1.0-", "gemini-1.5-", "gemini-2.0-", "gemini-2.5-",
+)
+_SCAN_PROBE_TIMEOUT = 8
+_SCAN_MAX_PROBES_PER_ACCOUNT = 12
+_SCAN_MAX_TOTAL_SECONDS = 35.0
+_SCAN_AI_ADVISOR_TIMEOUT = 12
+_ADVICE_ORDER = {"recommended": 0, "optional": 1, "skip": 2}
+
+
+def _extract_model_size_b(model_id: str) -> float:
+    """从模型名提取总参数量（单位 B），自动忽略 MoE 激活参数标签如 a4b / a12b / a55b。"""
+    ml = str(model_id or "").lower()
+    # 匹配独立参数段：如 26b、31b、120b、550b、e4b、r7b，不误匹配 a4b/a12b
+    matches = re.findall(r"(?:^|[^a-z0-9])(?:e|r)?(\d+(?:\.\d+)?)b(?=$|[^a-z0-9])", ml)
+    if not matches:
+        return 0.0
+    try:
+        return max(float(x) for x in matches)
+    except ValueError:
+        return 0.0
+
+
+def _extract_model_year(model_id: str) -> int:
+    m = re.search(r"(202\d|203\d)", str(model_id or ""))
+    return int(m.group(1)) if m else 0
+
+
+def _advise_new_model_by_rules(
+    base_url: str,
+    model_id: str,
+    probe_verdict: str,
+    latency_ms: int,
+    active_existing_models: list,
+) -> dict:
+    """
+    内置第一层确定性选型规则（零延迟、零消耗、100% 兜底）：
+    结合平台是否共享额度、用户现有主力模型与模型规格，输出 recommended / optional / skip 及白话理由。
+    """
+    ml = str(model_id or "").lower()
+    size_b = _extract_model_size_b(ml)
+    exist_low = [str(x or "").lower() for x in (active_existing_models or [])]
+    is_tiny_name = any(k in ml for k in ("-micro", "-nano", "-tiny", "-xs", "-mini", "bolt", "laguna", "starcoder", "coder"))
+    is_fast_ok = probe_verdict == "ok"
+    lat_note = f"实测 {latency_ms}ms" if (is_fast_ok and latency_ms > 0) else ("当前高峰偏慢/拥堵，错峰好用" if probe_verdict == "congested" else "在线可用")
+
+    # 1. Cohere：同 Key 共享每月 1,000 次额度，不增加总次数
+    if _host_matches_domain(base_url, "api.cohere.ai", allow_subdomains=True) or _host_matches_domain(base_url, "api.cohere.com", allow_subdomains=True):
+        has_cmd_a_plus = any("command-a-plus" in x for x in exist_low)
+        has_cmd_a = any("command-a" in x for x in exist_low)
+        max_exist_year = max((_extract_model_year(x) for x in exist_low), default=0)
+        cand_year = _extract_model_year(ml)
+        if not exist_low:
+            if "command-a" in ml:
+                return {"advice_level": "recommended", "advice_reason": f"当前 Cohere 账号暂无可用主力，建议加入该旗舰模型（{lat_note}）", "advice_source": "rule", "quota_mode": "同Key共享1000次/月"}
+            return {"advice_level": "optional", "advice_reason": "当前 Cohere 账号暂无主力，可按需加入备用（月限 1000）", "advice_source": "rule", "quota_mode": "同Key共享1000次/月"}
+        if "command-a" in ml and cand_year > max_exist_year and not (has_cmd_a_plus and "plus" not in ml and cand_year <= max_exist_year):
+            return {"advice_level": "recommended", "advice_reason": f"发现更新一代 Cohere 旗舰（{cand_year}），建议加入替代旧版（共享月限1000）", "advice_source": "rule", "quota_mode": "同Key共享1000次/月"}
+        if has_cmd_a or has_cmd_a_plus:
+            return {"advice_level": "skip", "advice_reason": "与已有新版旗舰共享每月 1,000 次额度，不增加次数且版本偏旧，无需添加", "advice_source": "rule", "quota_mode": "同Key共享1000次/月"}
+        return {"advice_level": "optional", "advice_reason": "同 Key 共享每月 1,000 次额度，不增加总次数，按需备选", "advice_source": "rule", "quota_mode": "同Key共享1000次/月"}
+
+    # 2. Google AI Studio：每个 Gemini / Gemma 模型均享独立每日免费额度
+    if _host_matches_domain(base_url, "generativelanguage.googleapis.com"):
+        if ml.startswith("gemini-"):
+            return {
+                "advice_level": "recommended",
+                "advice_reason": f"Google 独立免费日额度（{lat_note}），加入可实打实增加每日总次数",
+                "advice_source": "rule",
+                "quota_mode": "独立免费日额度",
+            }
+        if ml.startswith("gemma-"):
+            if size_b > 0 and size_b < 15:
+                return {"advice_level": "skip", "advice_reason": f"小参数轻量模型（{int(size_b)}B），长提示词守流程弱于 Gemini 主力，不建议混入", "advice_source": "rule", "quota_mode": "独立免费日额度"}
+            if is_fast_ok and (size_b >= 20 or size_b == 0):
+                return {"advice_level": "recommended", "advice_reason": f"Google 开源大模型且有独立免费额度（{lat_note}），放 P2 补位很香", "advice_source": "rule", "quota_mode": "独立免费日额度"}
+            return {"advice_level": "optional", "advice_reason": f"Google 开源大模型、独立免费额度（{lat_note}），可按需放 P2 备用", "advice_source": "rule", "quota_mode": "独立免费日额度"}
+
+    # 3. Cloudflare Workers AI：同账号共享每日 10,000 Neurons
+    if _host_matches_domain(base_url, "api.cloudflare.com"):
+        if is_tiny_name or (0 < size_b <= 9):
+            return {"advice_level": "skip", "advice_reason": "参数过小且与现有模型共享每日 10,000 Neurons，扛不住长提示词复杂对话", "advice_source": "rule", "quota_mode": "同账号共享10000 Neurons/天"}
+        if not exist_low:
+            return {"advice_level": "recommended", "advice_reason": f"当前 Cloudflare 暂无可用主力，该模型实测在线（{lat_note}），建议加入 P3 兜底", "advice_source": "rule", "quota_mode": "同账号共享10000 Neurons/天"}
+        if size_b >= 14 or any(k in ml for k in ("llama-4", "llama-3.3", "mistral-small", "gemma-4", "gpt-oss-120b", "sea-lion")):
+            return {"advice_level": "optional", "advice_reason": f"与现有模型共享每日 10,000 Neurons（不增总额度），但速度较快/更省消耗（{lat_note}），按需备选", "advice_source": "rule", "quota_mode": "同账号共享10000 Neurons/天"}
+        return {"advice_level": "optional", "advice_reason": f"同账号共享每日 10,000 Neurons（{lat_note}），按需加入备用", "advice_source": "rule", "quota_mode": "同账号共享10000 Neurons/天"}
+
+    # 4. NVIDIA NIM：独立 RPM 额度，重点防小模型拉低长流程质量
+    if _host_matches_domain(base_url, "integrate.api.nvidia.com"):
+        if is_tiny_name or (0 < size_b < 15):
+            return {"advice_level": "skip", "advice_reason": "迷你/轻量小模型，虽响应快但长提示词守流程弱于你已配好的大主力，加入会拉低回复质量", "advice_source": "rule", "quota_mode": "独立RPM并发额度"}
+        if size_b >= 25 or any(k in ml for k in ("ultra", "super", "large", "70b", "120b", "405b", "550b")):
+            return {"advice_level": "recommended", "advice_reason": f"大参数主力级模型（{lat_note}），独立 RPM 额度且适合长提示词，推荐加入 P2", "advice_source": "rule", "quota_mode": "独立RPM并发额度"}
+        return {"advice_level": "optional", "advice_reason": f"中等规格在线模型（{lat_note}），可按需加入作为 P2 备选", "advice_source": "rule", "quota_mode": "独立RPM并发额度"}
+
+    # 5. Groq / OpenRouter / 其他自定义平台
+    if is_tiny_name or (0 < size_b < 12):
+        return {"advice_level": "skip", "advice_reason": "参数偏小的轻量模型，长提示词复杂对话能力偏弱，不建议作为主力", "advice_source": "rule", "quota_mode": "平台模型额度"}
+    if is_fast_ok and (size_b >= 20 or any(k in ml for k in ("120b", "70b", "flash", "pro", "sonnet", "large", "ultra"))):
+        return {"advice_level": "recommended", "advice_reason": f"大参数免费在线模型（{lat_note}），推荐加入扩充渠道池", "advice_source": "rule", "quota_mode": "平台模型额度"}
+    return {"advice_level": "optional", "advice_reason": f"实测在线可用模型（{lat_note}），可按需加入备用", "advice_source": "rule", "quota_mode": "平台模型额度"}
+
+
+def _pick_ai_advisor_channels(state: GatewayState) -> list:
+    """从当前渠道池挑选最多 2 个最稳最快、已就绪的主力渠道担任 AI 选型评审员（绝不选冷却/失效/未配置渠道）。"""
+    with state.lock:
+        now = time.time()
+        cands = []
+        for ch in state.config.get("channels", []):
+            cid = ch.get("id", "")
+            if not cid or not ch.get("enabled", True):
+                continue
+            bu = str(ch.get("base_url") or "")
+            if not bu or "YOUR_ACCOUNT_ID" in bu:
+                continue
+            ak = str(ch.get("api_key") or "").strip()
+            parsed = urllib.parse.urlparse(bu)
+            if ak.startswith(DPAPI_ENC_PREFIX) or (not ak and not is_loopback_hostname(parsed.hostname or "")):
+                continue
+            st = state.channel_stats.get(cid) or {}
+            if st.get("key_invalid") or float(st.get("cooldown_until") or 0.0) > now:
+                continue
+            daily_lim = int(ch.get("daily_limit") or 0)
+            if daily_lim > 0 and state._daily_dispatch_count(cid) >= daily_lim:
+                continue
+
+            ml = str(ch.get("model") or "").lower()
+            # 优先选高额稳快的 Google Flash Lite -> NVIDIA 大模型 -> Google 正代 -> Cohere A+ -> 其他
+            if _host_matches_domain(bu, "generativelanguage.googleapis.com") and "flash-lite" in ml:
+                tier = 0
+            elif _host_matches_domain(bu, "integrate.api.nvidia.com") and any(x in ml for x in ("ultra", "super", "550b", "120b")):
+                tier = 1
+            elif _host_matches_domain(bu, "generativelanguage.googleapis.com"):
+                tier = 2
+            elif _host_matches_domain(bu, "api.cohere.ai", allow_subdomains=True) or _host_matches_domain(bu, "api.cohere.com", allow_subdomains=True):
+                tier = 3
+            else:
+                tier = 4
+            avg_lat = int(st.get("last_latency_ms") or 5000)
+            cands.append((tier, int(ch.get("priority", 5)), avg_lat, dict(ch)))
+    cands.sort(key=lambda x: (x[0], x[1], x[2]))
+    return [x[3] for x in cands[:2]]
+
+
+def _run_ai_model_advisor(
+    state: GatewayState,
+    accounts_out: list,
+    default_proxy: str,
+    proxy_remote_dns: bool,
+    disable_thinking: bool,
+    deadline: float,
+) -> tuple:
+    """
+    调用用户渠道池内 1 个已就绪的主力 AI 对所有扫描出的新模型做一次统一选型把关：
+    - 仅发送平台名、模型 ID、实测延迟、额度共享说明（绝不发送任何 API Key 或隐私聊天内容）；
+    - 返回 (advisor_label: str, updated_count: int)；失败时静默退回内置规则结论，绝不中断扫描。
+    """
+    key_to_item = {}
+    prompt_accounts = []
+    seq = 0
+    for acc in accounts_out:
+        if not acc.get("ok") or not acc.get("new_models"):
+            continue
+        cand_briefs = []
+        for nm in acc["new_models"]:
+            k = f"m{seq}"
+            seq += 1
+            key_to_item[k] = nm
+            cand_briefs.append({
+                "k": k,
+                "model": nm["model"],
+                "probe": nm.get("probe_verdict", "unverified"),
+                "ms": int(nm.get("latency_ms") or 0),
+                "quota": nm.get("quota_mode", ""),
+                "rule_v": nm.get("advice_level", "optional"),
+            })
+        prompt_accounts.append({
+            "platform": acc.get("platform_name", ""),
+            "existing_models": acc.get("active_models", []),
+            "candidates": cand_briefs,
+        })
+
+    if not key_to_item:
+        return "", 0
+    advisors = _pick_ai_advisor_channels(state)
+    if not advisors:
+        return "", 0
+
+    system_prompt = (
+        "你是 AI 网关模型选型顾问。用户使用多免费 Key 轮询网关处理【超长提示词(约1万+ tokens) + 全球多语种严格按流程客服对话】。\n"
+        "请对输入的各平台候选新模型给出是否值得加入的精准结论：\n"
+        "1. recommended（推荐加入）：真正带来独立新增免费额度，且模型参数/能力足以胜任长提示词守流程；或明显比现有模型更新更强的旗舰换代。\n"
+        "2. optional（可选备用）：同账号共享额度不增加总次数但更省消耗/更快（如 Cloudflare 的 llama-4-scout / mistral-small-24b / gemma-4-26b），或独立额度但当前较慢的中等备选。\n"
+        "3. skip（不建议加入）：同账号共享额度且比现有旗舰更旧更弱（如已有 Cohere command-a-plus-05-2026 时的 2024/2025 旧版）；或参数过小的迷你/代码模型（如 4B/7B/8B/micro/xs/bolt/laguna）加入反而拉低长对话质量。\n"
+        "只输出严格 JSON，不要解释文字或 Markdown，格式：\n"
+        "{\"items\":[{\"k\":\"m0\",\"v\":\"recommended|optional|skip\",\"r\":\"28字以内中文大白话原因\"}]}"
+    )
+    user_payload_str = json.dumps({"accounts": prompt_accounts}, ensure_ascii=False)
+
+    for adv_ch in advisors:
+        rem = deadline - time.monotonic()
+        if rem < 2.5:
+            break
+        timeout_sec = max(3, min(_SCAN_AI_ADVISOR_TIMEOUT, int(rem)))
+        ch_req = dict(adv_ch)
+        if proxy_remote_dns:
+            ch_req["_proxy_remote_dns"] = True
+        payload = {
+            "model": adv_ch["model"],
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_payload_str},
+            ],
+            "temperature": 0.1,
+            "max_tokens": 1200,
+            "stream": False,
+        }
+        if disable_thinking and should_inject_disable_thinking(adv_ch.get("base_url", ""), adv_ch.get("model", "")):
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
+
+        status, resp_headers, resp_or_err, _ = open_upstream_request(ch_req, payload, timeout_sec, default_proxy)
+        if status in (400, 422) and "chat_template_kwargs" in payload and isinstance(resp_or_err, str) and (
+            "chat_template_kwargs" in resp_or_err.lower()
+            or "enable_thinking" in resp_or_err.lower()
+            or "extra_forbidden" in resp_or_err.lower()
+            or "unprocessable entity" in resp_or_err.lower()
+        ):
+            retry_p = dict(payload)
+            retry_p.pop("chat_template_kwargs", None)
+            status, resp_headers, resp_or_err, _ = open_upstream_request(ch_req, retry_p, timeout_sec, default_proxy)
+
+        if status != 200 or not hasattr(resp_or_err, "read"):
+            continue
+        try:
+            raw = resp_or_err.read(131072).decode("utf-8", errors="replace")
+        finally:
+            try:
+                resp_or_err.close()
+            except Exception:
+                pass
+        try:
+            obj = json.loads(raw)
+            choices = obj.get("choices") or []
+            if not choices or not isinstance(choices[0], dict):
+                continue
+            txt = str((choices[0].get("message") or {}).get("content") or "")
+            txt, _ = strip_thinking_from_text(txt)
+            txt = txt.strip()
+            if txt.startswith("```"):
+                txt = re.sub(r"^```(?:json)?\s*", "", txt, flags=re.IGNORECASE)
+                txt = re.sub(r"\s*```$", "", txt)
+            m_obj = re.search(r"\{[\s\S]*\}", txt)
+            if not m_obj:
+                continue
+            parsed = json.loads(m_obj.group(0))
+            items = parsed.get("items") if isinstance(parsed, dict) else None
+            if not isinstance(items, list):
+                continue
+            applied = 0
+            for entry in items:
+                if not isinstance(entry, dict):
+                    continue
+                k = str(entry.get("k") or "").strip()
+                v = str(entry.get("v") or "").strip().lower()
+                r = str(entry.get("r") or "").strip()
+                if k in key_to_item and v in _ADVICE_ORDER and r:
+                    r_clean = re.sub(r"[\r\n\t]+", " ", r).strip()[:64]
+                    key_to_item[k]["advice_level"] = v
+                    key_to_item[k]["advice_reason"] = r_clean
+                    key_to_item[k]["advice_source"] = "ai"
+                    applied += 1
+            if applied > 0:
+                label = str(adv_ch.get("name") or adv_ch.get("model") or "池内 AI")
+                return label, applied
+        except Exception:
+            continue
+    return "", 0
+
+
+def _detect_platform_display(base_url: str) -> str:
+    if _host_matches_domain(base_url, "generativelanguage.googleapis.com"):
+        return "Google AI Studio"
+    if _host_matches_domain(base_url, "integrate.api.nvidia.com"):
+        return "NVIDIA NIM"
+    if _host_matches_domain(base_url, "api.cohere.ai", allow_subdomains=True) or _host_matches_domain(base_url, "api.cohere.com", allow_subdomains=True):
+        return "Cohere (加拿大)"
+    if _host_matches_domain(base_url, "api.cloudflare.com"):
+        return "Cloudflare Workers AI"
+    if _host_matches_domain(base_url, "api.groq.com"):
+        return "Groq Cloud"
+    if _host_matches_domain(base_url, "api.sambanova.ai"):
+        return "SambaNova Cloud"
+    if _host_matches_domain(base_url, "openrouter.ai", allow_subdomains=True):
+        return "OpenRouter"
+    host = (urllib.parse.urlparse(base_url).hostname or "").strip()
+    return host or "自定义平台"
+
+
+def _is_text_chat_candidate_model(base_url: str, model_id: str, configured_low: set = None, online_low: set = None) -> tuple:
+    """
+    过滤非对话/图片/语音/向量/工具/重复别名/已停用代际模型，返回 (keep: bool, reason_bucket: str)。
+    reason_bucket: '' | 'cn' | 'non_chat' | 'alias' | 'retired_gen' | 'non_free'
+    """
+    m = str(model_id or "").strip()
+    ml = m.lower()
+    if not ml or is_china_model_id(m):
+        return False, "cn"
+    if any(kw in ml for kw in _NON_CHAT_MODEL_KEYWORDS):
+        return False, "non_chat"
+    cfg_set = configured_low or set()
+    on_set = online_low or set()
+
+    if _host_matches_domain(base_url, "generativelanguage.googleapis.com"):
+        if not (ml.startswith("gemini-") or ml.startswith("gemma-")):
+            return False, "non_chat"
+        if any(nf in ml for nf in _GOOGLE_NON_FREE_HINTS):
+            return False, "non_free"
+        if ml.startswith(_GOOGLE_RETIRED_PREFIXES):
+            return False, "retired_gen"
+        if ml.endswith("-latest") or re.search(r"-\d{3}$", ml) or "-exp-" in ml:
+            return False, "alias"
+        # 若正式版已配置或同目录已有正式版，屏蔽对应的 -preview 重复别名（例如 gemini-3.1-flash-lite-preview）
+        if ml.endswith("-preview"):
+            base_m = ml[:-len("-preview")]
+            if base_m in cfg_set or base_m in on_set:
+                return False, "alias"
+        return True, ""
+
+    if _host_matches_domain(base_url, "api.cohere.ai", allow_subdomains=True) or _host_matches_domain(base_url, "api.cohere.com", allow_subdomains=True):
+        if not ml.startswith("command"):
+            return False, "non_chat"
+        if any(x in ml for x in ("-arabic", "-vision", "-nightly", "-light")):
+            return False, "non_chat"
+        return True, ""
+
+    if _host_matches_domain(base_url, "openrouter.ai", allow_subdomains=True):
+        if ":free" in ml or ml == "openrouter/free":
+            return True, ""
+        return False, "non_free"
+
+    return True, ""
+
+
+def _recommend_model_defaults(base_url: str, model_id: str) -> dict:
+    ml = str(model_id or "").lower()
+    if _host_matches_domain(base_url, "generativelanguage.googleapis.com"):
+        if "flash-lite" in ml:
+            return {"priority": 1, "daily_limit": 500, "rpm_limit": 15, "hint": "Google P1 高额 Lite"}
+        if ml.startswith("gemma-"):
+            return {"priority": 2, "daily_limit": 100, "rpm_limit": 15, "hint": "Google Gemma 开源"}
+        return {"priority": 1, "daily_limit": 20, "rpm_limit": 5, "hint": "Google P1 主力"}
+    if _host_matches_domain(base_url, "integrate.api.nvidia.com"):
+        return {"priority": 2, "daily_limit": 0, "rpm_limit": 40, "hint": "NVIDIA P2 高速接力"}
+    if _host_matches_domain(base_url, "api.cohere.ai", allow_subdomains=True) or _host_matches_domain(base_url, "api.cohere.com", allow_subdomains=True):
+        return {"priority": 2, "daily_limit": 30, "rpm_limit": 20, "hint": "Cohere · 同Key共享月限1000"}
+    if _host_matches_domain(base_url, "api.cloudflare.com"):
+        return {"priority": 3, "daily_limit": 200, "rpm_limit": 60, "hint": "Cloudflare P3"}
+    if _host_matches_domain(base_url, "api.groq.com"):
+        return {"priority": 4, "daily_limit": 100, "rpm_limit": 10, "hint": "Groq 8K短提示词"}
+    return {"priority": 3, "daily_limit": 100, "rpm_limit": 20, "hint": "在线可用新模型"}
+
+
+def _probe_model_live(
+    state: GatewayState,
+    rep_channel: dict,
+    model_id: str,
+    timeout: int = _SCAN_PROBE_TIMEOUT,
+    default_proxy: str = "",
+    proxy_remote_dns: bool = False,
+    disable_thinking: bool = True,
+) -> dict:
+    """
+    向单个上游模型发送轻量 16-token 聊天探测请求，用于准确区分：
+    - ok: 200 实测免费且可正常聊天回复
+    - congested: 503 高峰临时拥堵 / 正常限流 429 / 读超时（模型本身在线免费）
+    - retired: 404 或明确下线提示（含 Google /models 僵尸残留模型）
+    - paid_only: 402 或 429 limit:0 / 需绑卡付费
+    - incompatible: 400/405/422 非聊天模型 / 仅返回思考无正文
+    - auth_blocked: 401/403 鉴权或地区受限
+    - error: 其他 5xx / 网络异常
+    绝不修改本地日限计数与渠道冷却状态。
+    """
+    ch_probe = dict(rep_channel)
+    ch_probe["model"] = model_id
+    if proxy_remote_dns:
+        ch_probe["_proxy_remote_dns"] = True
+    base_url = str(ch_probe.get("base_url") or "")
+    payload = {
+        "model": model_id,
+        "messages": [{"role": "user", "content": "Reply OK"}],
+        "max_tokens": 16,
+        "stream": False,
+    }
+    if disable_thinking and should_inject_disable_thinking(base_url, model_id):
+        payload["chat_template_kwargs"] = {"enable_thinking": False}
+
+    t0 = time.monotonic()
+    status, resp_headers, resp_or_err, _ = open_upstream_request(ch_probe, payload, timeout, default_proxy)
+    if status in (400, 422) and "chat_template_kwargs" in payload and isinstance(resp_or_err, str) and (
+        "chat_template_kwargs" in resp_or_err.lower()
+        or "enable_thinking" in resp_or_err.lower()
+        or "unprocessable entity" in resp_or_err.lower()
+        or "extra_forbidden" in resp_or_err.lower()
+        or "unknown" in resp_or_err.lower()
+    ):
+        retry_payload = dict(payload)
+        retry_payload.pop("chat_template_kwargs", None)
+        status, resp_headers, resp_or_err, _ = open_upstream_request(ch_probe, retry_payload, timeout, default_proxy)
+    lat_ms = int((time.monotonic() - t0) * 1000)
+
+    if status == 200 and hasattr(resp_or_err, "read"):
+        try:
+            raw = resp_or_err.read(32768).decode("utf-8", errors="replace")
+        finally:
+            try:
+                resp_or_err.close()
+            except Exception:
+                pass
+        ctype = (resp_headers or {}).get("content-type", "").lower()
+        if "text/html" in ctype or raw.lstrip().lower().startswith("<!doctype"):
+            return {"verdict": "incompatible", "status": 200, "latency_ms": lat_ms, "reason": "返回 HTML 非聊天接口"}
+        try:
+            obj = json.loads(raw)
+        except Exception:
+            return {"verdict": "incompatible", "status": 200, "latency_ms": lat_ms, "reason": "返回非标准 JSON"}
+        if not isinstance(obj, dict) or obj.get("success") is False or obj.get("error"):
+            return {"verdict": "incompatible", "status": 200, "latency_ms": lat_ms, "reason": "上游返回错误对象"}
+        choices = obj.get("choices")
+        if not isinstance(choices, list) or not choices:
+            return {"verdict": "incompatible", "status": 200, "latency_ms": lat_ms, "reason": "未返回有效聊天回复"}
+        if isinstance(choices[0], dict):
+            msg_obj = choices[0].get("message") or {}
+            c_txt = str(msg_obj.get("content") or "")
+            if disable_thinking:
+                c_clean, _ = strip_thinking_from_text(c_txt)
+                if not c_clean.strip() and str(msg_obj.get("reasoning_content") or msg_obj.get("reasoning") or "").strip():
+                    return {"verdict": "incompatible", "status": 200, "latency_ms": lat_ms, "reason": "仅输出思考无正文"}
+        return {
+            "verdict": "ok",
+            "status": 200,
+            "latency_ms": lat_ms,
+            "badge": f"✅ 实测可用 · {lat_ms}ms",
+            "reason": "",
+        }
+
+    err_low = str(resp_or_err or "").lower()
+    if status == 404 or any(
+        kw in err_low
+        for kw in (
+            "no longer available",
+            "model_not_found",
+            "does not exist",
+            "has been deprecated",
+            "has been decommissioned",
+            "is not found for api version",
+            "no endpoints found",
+            "is deprecated",
+        )
+    ):
+        return {"verdict": "retired", "status": status or 404, "latency_ms": lat_ms, "reason": f"实测已下架/停用 (HTTP {status or 404})"}
+
+    if status == 402 or (
+        status in (403, 429)
+        and any(
+            kw in err_low
+            for kw in (
+                "limit: 0",
+                "limit\": 0",
+                "limit\":0",
+                "quota_value\": \"0\"",
+                "plan and billing",
+                "free tier is not available",
+                "free tier",
+                "insufficient_quota",
+                "credit balance",
+                "billing",
+                "upgrade to",
+            )
+        )
+    ):
+        return {"verdict": "paid_only", "status": status, "latency_ms": lat_ms, "reason": f"实测无免费额度/需付费 (HTTP {status})"}
+
+    if status in (401, 403):
+        return {"verdict": "auth_blocked", "status": status, "latency_ms": lat_ms, "reason": f"实测鉴权/地区受限 (HTTP {status})"}
+
+    if status in (400, 405, 422):
+        return {"verdict": "incompatible", "status": status, "latency_ms": lat_ms, "reason": f"实测不支持聊天接口 (HTTP {status})"}
+
+    if status in (429, 503, 504) or (status == 0 and ("timed out" in err_low or "timeout" in err_low)):
+        b_txt = "⚠️ 实测在线·当前拥堵" if status in (429, 503, 504) else "⚠️ 实测在线·响应偏慢"
+        return {"verdict": "congested", "status": status, "latency_ms": lat_ms, "badge": b_txt, "reason": "临时高峰拥堵/超时"}
+
+    return {"verdict": "error", "status": status, "latency_ms": lat_ms, "reason": f"实测不可用 (HTTP {status or 'NET'})"}
+
+
+def scan_pool_models(state: GatewayState, max_accounts: int = 12, verify_live: bool = True, ai_advise=None) -> dict:
+    """
+    一键实时扫描已配置各平台账号的官方在线 /models 接口并支持并发轻量实测验真 + 池内 AI 智能选型把关：
+    - 已下架 / 僵尸 404 / 仅限付费（limit:0）的旧模型（retired）
+    - 平台真正可免费调用且不重复的欧美/开源新文本模型（new_models），并自动分级为 recommended / optional / skip
+    """
+    use_ai_advise = bool(verify_live) if ai_advise is None else bool(ai_advise)
+    with state.lock:
+        channels = [dict(c) for c in state.config.get("channels", [])]
+        default_proxy = state.config.get("default_proxy", "")
+        proxy_remote_dns = bool(state.config.get("proxy_remote_dns", False))
+        disable_thinking = bool(state.config.get("disable_thinking", True))
+        # 快照每条渠道最近成功状态（10 分钟内成功过的已配置渠道跳过重复探测，节省额度）
+        recent_ok_ids = set()
+        now_ts = time.time()
+        for c in channels:
+            cid = c.get("id", "")
+            st = state.channel_stats.get(cid) or {}
+            if (
+                int(st.get("last_status") or 0) == 200
+                and not st.get("key_invalid")
+                and (now_ts - float(st.get("last_used_at") or 0.0)) < 600.0
+            ):
+                recent_ok_ids.add(cid)
+
+    groups = collections.OrderedDict()
+    for ch in channels:
+        bu = str(ch.get("base_url") or "").strip().rstrip("/")
+        if not bu or "YOUR_ACCOUNT_ID" in bu:
+            continue
+        parsed = urllib.parse.urlparse(bu)
+        is_local = is_loopback_hostname(parsed.hostname or "")
+        ak = str(ch.get("api_key") or "").strip()
+        if ak.startswith(DPAPI_ENC_PREFIX) or (not ak and not is_local):
+            continue
+        gkey = (bu.lower(), ak)
+        groups.setdefault(gkey, []).append(ch)
+
+    if not groups:
+        return {
+            "ok": False,
+            "message": "当前没有已配置 API Key 的上游渠道，请先导入至少 1 把 Key 再扫描模型变动",
+            "accounts": [],
+        }
+
+    scan_deadline = time.monotonic() + _SCAN_MAX_TOTAL_SECONDS
+    accounts_out = []
+    total_retired = 0
+    total_new = 0
+    total_filtered_bad = 0
+
+    for idx, ((_, ak), grp) in enumerate(groups.items()):
+        if idx >= max_accounts:
+            break
+        rep = grp[0]
+        base_url = rep.get("base_url", "")
+        plat_name = _detect_platform_display(base_url)
+        acc_tag = ""
+        for c in grp:
+            m_tag = re.search(r"\[([^\[\]]{1,24})\]", str(c.get("name") or ""))
+            if m_tag:
+                acc_tag = m_tag.group(1).strip()
+                break
+
+        res = fetch_upstream_models(state, {"id": rep["id"], "exclude_cn_models": True})
+        if not res.get("ok"):
+            accounts_out.append({
+                "account_key_id": rep["id"],
+                "platform_name": plat_name,
+                "account_tag": acc_tag,
+                "key_masked": mask_secret(ak) if ak else "本机免 Key",
+                "base_url": base_url,
+                "ok": False,
+                "message": res.get("message", "拉取在线模型列表失败"),
+                "active_count": 0,
+                "retired": [],
+                "new_models": [],
+                "filtered_summary": "",
+            })
+            continue
+
+        online_list = list(res.get("models") or [])
+        online_low = {m.lower() for m in online_list}
+        configured_low = {str(c.get("model") or "").strip().lower() for c in grp}
+
+        retired = []
+        active_candidates_to_probe = []
+        active_cnt = 0
+        for c in grp:
+            cm = str(c.get("model") or "").strip()
+            if cm and cm.lower() not in online_low:
+                retired.append({
+                    "id": c["id"],
+                    "name": c.get("name", ""),
+                    "model": cm,
+                    "enabled": bool(c.get("enabled", True)),
+                    "reason": "官方在线模型列表已移除（已下架/404）",
+                })
+            else:
+                if verify_live and cm and c["id"] not in recent_ok_ids:
+                    active_candidates_to_probe.append(c)
+                else:
+                    active_cnt += 1
+
+        # 静态预筛：先剔除明显非聊天工具、重复别名、已停用老代际，避免白白浪费探测请求
+        filtered_counts = collections.Counter()
+        raw_candidates = []
+        tag_seg = f"[{acc_tag}]" if acc_tag else ""
+        short_plat = plat_name.split(" ", 1)[0]
+        for om in online_list:
+            if om.lower() in configured_low:
+                continue
+            keep, bucket = _is_text_chat_candidate_model(base_url, om, configured_low=configured_low, online_low=online_low)
+            if not keep:
+                if bucket:
+                    filtered_counts[bucket] += 1
+                continue
+            rec = _recommend_model_defaults(base_url, om)
+            raw_candidates.append({
+                "source_channel_id": rep["id"],
+                "model": om,
+                "priority": rec["priority"],
+                "daily_limit": rec["daily_limit"],
+                "rpm_limit": rec["rpm_limit"],
+                "hint": rec["hint"],
+                "suggested_name": f"{short_plat}{tag_seg} - {om}",
+                "probe_verdict": "unverified",
+                "probe_badge": "",
+                "latency_ms": 0,
+            })
+
+        # 按优先级与代际排序，精选靠前候选进入并发实测
+        raw_candidates.sort(key=lambda x: (x["priority"], x["model"]))
+        if _host_matches_domain(base_url, "generativelanguage.googleapis.com"):
+            raw_candidates.sort(key=lambda x: (x["priority"], -1 if "gemini-4" in x["model"] else (-0.8 if "gemini-3" in x["model"] else 0), x["model"]))
+        elif _host_matches_domain(base_url, "api.cohere.ai", allow_subdomains=True) or _host_matches_domain(base_url, "api.cohere.com", allow_subdomains=True):
+            raw_candidates.sort(key=lambda x: (0 if "command-a" in x["model"].lower() else 1, x["model"]))
+
+        candidates_for_probe = raw_candidates[:_SCAN_MAX_PROBES_PER_ACCOUNT] if verify_live else raw_candidates[:18]
+        new_models = []
+
+        if verify_live and (active_candidates_to_probe or candidates_for_probe) and time.monotonic() < scan_deadline:
+            rem_sec = max(2, min(_SCAN_PROBE_TIMEOUT, int(scan_deadline - time.monotonic())))
+            probe_jobs = {}
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+                for c in active_candidates_to_probe:
+                    fut = pool.submit(
+                        _probe_model_live,
+                        state,
+                        c,
+                        str(c.get("model") or "").strip(),
+                        rem_sec,
+                        default_proxy,
+                        proxy_remote_dns,
+                        disable_thinking,
+                    )
+                    probe_jobs[fut] = ("existing", c)
+                for item in candidates_for_probe:
+                    fut = pool.submit(
+                        _probe_model_live,
+                        state,
+                        rep,
+                        item["model"],
+                        rem_sec,
+                        default_proxy,
+                        proxy_remote_dns,
+                        disable_thinking,
+                    )
+                    probe_jobs[fut] = ("new", item)
+
+                for fut in concurrent.futures.as_completed(probe_jobs):
+                    kind, obj = probe_jobs[fut]
+                    try:
+                        pr = fut.result()
+                    except Exception:
+                        pr = {"verdict": "error", "status": 0, "latency_ms": 0, "reason": "实测异常"}
+                    verdict = pr.get("verdict", "error")
+                    if kind == "existing":
+                        if verdict in ("retired", "paid_only", "incompatible"):
+                            retired.append({
+                                "id": obj["id"],
+                                "name": obj.get("name", ""),
+                                "model": str(obj.get("model") or "").strip(),
+                                "enabled": bool(obj.get("enabled", True)),
+                                "reason": pr.get("reason") or "实测已下架或无免费额度",
+                            })
+                        else:
+                            active_cnt += 1
+                    else:
+                        if verdict in ("ok", "congested"):
+                            obj["probe_verdict"] = verdict
+                            obj["probe_badge"] = pr.get("badge", "")
+                            obj["latency_ms"] = int(pr.get("latency_ms") or 0)
+                            new_models.append(obj)
+                        else:
+                            filtered_counts[f"live_{verdict}"] += 1
+
+            # 实测 200 畅通且延迟低的排在最前面，高峰拥堵排后面
+            new_models.sort(key=lambda x: (0 if x.get("probe_verdict") == "ok" else 1, x.get("priority", 9), x.get("latency_ms", 99999), x.get("model", "")))
+        else:
+            active_cnt += len(active_candidates_to_probe)
+            new_models = candidates_for_probe
+
+        # 汇总被自动过滤掉的噪音数量，让用户透明看到扫描器确实拦截了假在线 404 / 付费 / 别名
+        retired_models_low = {str(r.get("model") or "").lower() for r in retired}
+        active_existing_models = [
+            str(c.get("model") or "").strip()
+            for c in grp
+            if str(c.get("model") or "").strip() and str(c.get("model") or "").strip().lower() not in retired_models_low
+        ]
+        for nm in new_models:
+            adv = _advise_new_model_by_rules(
+                base_url,
+                nm["model"],
+                nm.get("probe_verdict", "unverified"),
+                int(nm.get("latency_ms") or 0),
+                active_existing_models,
+            )
+            nm.update(adv)
+
+        filt_parts = []
+        dead_n = filtered_counts["live_retired"] + filtered_counts["retired_gen"]
+        paid_n = filtered_counts["live_paid_only"] + filtered_counts["non_free"]
+        incompat_n = filtered_counts["live_incompatible"] + filtered_counts["live_error"] + filtered_counts["live_auth_blocked"]
+        alias_n = filtered_counts["alias"]
+        if dead_n:
+            filt_parts.append(f"{dead_n} 个已下架/404")
+        if paid_n:
+            filt_parts.append(f"{paid_n} 个仅付费/无免费额度")
+        if incompat_n:
+            filt_parts.append(f"{incompat_n} 个实测不可聊天")
+        if alias_n:
+            filt_parts.append(f"{alias_n} 个重复别名")
+        filtered_summary = ("已自动过滤 " + "、".join(filt_parts)) if filt_parts else ""
+        total_filtered_bad += dead_n + paid_n + incompat_n + alias_n
+
+        total_retired += len(retired)
+        total_new += len(new_models)
+        mode_tag = "实测验真" if verify_live else "仅目录比对"
+        accounts_out.append({
+            "account_key_id": rep["id"],
+            "platform_name": plat_name,
+            "account_tag": acc_tag,
+            "key_masked": mask_secret(ak) if ak else "本机免 Key",
+            "base_url": base_url,
+            "ok": True,
+            "verified": bool(verify_live),
+            "message": f"在线 {len(online_list)} 个模型 · 已配置 {active_cnt} 个正常" + (f" · 发现 {len(retired)} 个下架/不可用" if retired else "") + (f" · 实测可新增 {len(new_models)} 个" if (verify_live and new_models) else (f" · 可新增 {len(new_models)} 个" if new_models else "")),
+            "active_count": active_cnt,
+            "active_models": active_existing_models,
+            "retired": retired,
+            "new_models": new_models,
+            "filtered_summary": filtered_summary,
+            "mode_tag": mode_tag,
+        })
+
+    # 第二层：可选调用池内最稳主力 AI 对所有新增候选做一次统一选型把关（仅耗 1 次请求，失败无缝退回内置规则）
+    ai_advisor_label = ""
+    ai_applied = 0
+    if use_ai_advise and total_new > 0:
+        ai_deadline = max(scan_deadline + _SCAN_AI_ADVISOR_TIMEOUT, time.monotonic() + _SCAN_AI_ADVISOR_TIMEOUT)
+        ai_advisor_label, ai_applied = _run_ai_model_advisor(
+            state,
+            accounts_out,
+            default_proxy,
+            proxy_remote_dns,
+            disable_thinking,
+            ai_deadline,
+        )
+
+    total_recommended = 0
+    total_optional = 0
+    total_skip = 0
+    for acc in accounts_out:
+        if not acc.get("ok"):
+            continue
+        nms = acc.get("new_models") or []
+        nms.sort(key=lambda x: (
+            _ADVICE_ORDER.get(x.get("advice_level", "optional"), 1),
+            0 if x.get("probe_verdict") == "ok" else 1,
+            x.get("priority", 9),
+            x.get("latency_ms", 99999),
+            x.get("model", ""),
+        ))
+        acc_rec = sum(1 for x in nms if x.get("advice_level") == "recommended")
+        acc_opt = sum(1 for x in nms if x.get("advice_level") == "optional")
+        acc_skip = sum(1 for x in nms if x.get("advice_level") == "skip")
+        acc["recommended_count"] = acc_rec
+        acc["optional_count"] = acc_opt
+        acc["skip_count"] = acc_skip
+        total_recommended += acc_rec
+        total_optional += acc_opt
+        total_skip += acc_skip
+
+    mode_label = "实测验真" if verify_live else "目录比对"
+    if ai_advisor_label:
+        mode_label += f" + AI把关({ai_advisor_label})"
+    else:
+        mode_label += " + 智能规则分级"
+    summary_msg = (
+        f"扫描完成（{len(accounts_out)} 组账号 · {mode_label}）："
+        f"发现 {total_retired} 个已下架/不可用，"
+        f"⭐ 推荐新增 {total_recommended} 个（已自动勾选）、💡 可选 {total_optional} 个、⏭️ 不建议 {total_skip} 个"
+        + (f"（另自动过滤 {total_filtered_bad} 个 404/付费/不可用/别名）" if total_filtered_bad else "")
+    )
+    state.add_log("info", "扫描模型变动", detail=summary_msg)
+    return {
+        "ok": True,
+        "verified": bool(verify_live),
+        "ai_advisor_used": bool(ai_advisor_label),
+        "ai_advisor_model": ai_advisor_label,
+        "ai_applied_count": ai_applied,
+        "scanned_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "account_count": len(accounts_out),
+        "retired_count": total_retired,
+        "new_count": total_new,
+        "recommended_count": total_recommended,
+        "optional_count": total_optional,
+        "skip_count": total_skip,
+        "filtered_count": total_filtered_bad,
+        "accounts": accounts_out,
+        "message": summary_msg,
+    }
+
+
+def apply_model_sync(state: GatewayState, body: dict) -> tuple:
+    """应用用户勾选的模型变动（停用/删除下架模型 + 一键新增发现的在线新模型，服务端直接复用同账号 Key）。"""
+    disable_ids = body.get("disable_ids") if isinstance(body.get("disable_ids"), list) else []
+    delete_ids = body.get("delete_ids") if isinstance(body.get("delete_ids"), list) else []
+    add_models = body.get("add_models") if isinstance(body.get("add_models"), list) else []
+    if not disable_ids and not delete_ids and not add_models:
+        return False, "请至少勾选一项要应用的变动（停用/删除下架模型或新增新模型）"
+    if len(add_models) > 50:
+        return False, "单次最多同步新增 50 条模型渠道"
+
+    disabled_cnt = 0
+    deleted_cnt = 0
+    added_cnt = 0
+    skipped_cnt = 0
+
+    with state.lock:
+        orig_config = copy.deepcopy(state.config)
+        orig_stats = copy.deepcopy(state.channel_stats)
+        orig_unreadable = dict(state._unreadable_disk_secrets)
+        channels = state.config.get("channels", [])
+        by_id = {c.get("id"): c for c in channels}
+
+        del_set = {str(x).strip() for x in delete_ids if str(x).strip()}
+        dis_set = {str(x).strip() for x in disable_ids if str(x).strip()} - del_set
+
+        for cid in dis_set:
+            ch = by_id.get(cid)
+            if ch and ch.get("enabled", True):
+                ch["enabled"] = False
+                disabled_cnt += 1
+
+        if del_set:
+            kept = []
+            for ch in channels:
+                cid = ch.get("id", "")
+                if cid in del_set:
+                    deleted_cnt += 1
+                    state.channel_stats.pop(cid, None)
+                    state._unreadable_disk_secrets.pop(("ch_key", cid), None)
+                    state._unreadable_disk_secrets.pop(("ch_proxy", cid), None)
+                else:
+                    kept.append(ch)
+            state.config["channels"] = kept
+            channels = kept
+
+        existing_triples = {
+            (str(c.get("base_url") or "").strip().rstrip("/").lower(), str(c.get("api_key") or ""), str(c.get("model") or "").strip().lower())
+            for c in channels
+        }
+
+        for item in add_models:
+            if not isinstance(item, dict):
+                continue
+            src_id = str(item.get("source_channel_id") or "").strip()
+            model_id = str(item.get("model") or "").strip()
+            src_ch = by_id.get(src_id)
+            if not src_ch or not model_id or _has_control_chars(model_id):
+                skipped_cnt += 1
+                continue
+            bu = str(src_ch.get("base_url") or "").strip()
+            ak = str(src_ch.get("api_key") or "").strip()
+            triple = (bu.rstrip("/").lower(), ak, model_id.lower())
+            if triple in existing_triples:
+                skipped_cnt += 1
+                continue
+            rec = _recommend_model_defaults(bu, model_id)
+            raw_name = str(item.get("name") or f"{_detect_platform_display(bu).split(' ', 1)[0]} - {model_id}").strip()
+            if _has_control_chars(raw_name):
+                raw_name = f"{_detect_platform_display(bu).split(' ', 1)[0]} - {model_id}"
+            try:
+                prio = max(1, min(99, int(item.get("priority", rec["priority"]))))
+            except (TypeError, ValueError):
+                prio = rec["priority"]
+            try:
+                d_lim = max(0, min(1000000, int(item.get("daily_limit", rec["daily_limit"]))))
+            except (TypeError, ValueError):
+                d_lim = rec["daily_limit"]
+            try:
+                r_lim = max(0, min(10000, int(item.get("rpm_limit", rec["rpm_limit"]))))
+            except (TypeError, ValueError):
+                r_lim = rec["rpm_limit"]
+
+            channels.append({
+                "id": "ch_" + secrets.token_hex(6),
+                "name": raw_name[:96],
+                "provider": src_ch.get("provider", "custom"),
+                "base_url": bu,
+                "api_key": ak,
+                "model": model_id,
+                "priority": prio,
+                "daily_limit": d_lim,
+                "rpm_limit": r_lim,
+                "enabled": True,
+                "use_proxy": bool(src_ch.get("use_proxy", True)),
+                "proxy_url": str(src_ch.get("proxy_url") or ""),
+                "extra_headers": dict(src_ch.get("extra_headers") or {}),
+            })
+            existing_triples.add(triple)
+            added_cnt += 1
+
+        try:
+            state._save_config_atomic(state.config_path, state.config)
+        except OSError:
+            state.config = orig_config
+            state.channel_stats = orig_stats
+            state._unreadable_disk_secrets = orig_unreadable
+            state._sync_dpapi_warning_flags()
+            return False, "配置加密保存失败，已回滚模型同步"
+
+        state._sync_dpapi_warning_flags()
+        summary = f"模型同步完成：新增 {added_cnt} 条、停用 {disabled_cnt} 条、删除 {deleted_cnt} 条" + (f"（跳过重复/无效 {skipped_cnt} 条）" if skipped_cnt else "")
+        state.add_log("success", "模型变动同步", detail=summary)
+        return True, summary
 
 
 def query_channel_live_quota(state: GatewayState, ch_id: str) -> dict:
@@ -4594,7 +6119,7 @@ def query_channel_live_quota(state: GatewayState, ch_id: str) -> dict:
         proxy_url, bypass_env = resolve_channel_proxy(ch, default_proxy)
         if proxy_url.startswith(DPAPI_ENC_PREFIX):
             return {"ok": False, "message": "安全拦截：代理地址包含未解密的 DPAPI 密文"}
-        opener = build_opener(proxy_url=proxy_url, bypass_env_proxy=bypass_env)
+        opener = build_opener(proxy_url=proxy_url, bypass_env_proxy=bypass_env, proxy_remote_dns=remote_dns_on)
         req = urllib.request.Request(
             "https://openrouter.ai/api/v1/auth/key",
             headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json", "User-Agent": f"FreeAIGateway/{APP_VERSION}"},
@@ -4794,6 +6319,29 @@ def _find_saved_cloudflare_account_id(state: GatewayState) -> str:
         return next(iter(found)) if len(found) == 1 else ""
 
 
+def _is_local_gateway_secret(key: str) -> bool:
+    """拦截误将本机网关密钥（fgw-）或管理口令（adm-）当成上游平台 API Key 导入。"""
+    s = str(key or "").strip().lower()
+    return s.startswith("fgw-") or s.startswith("adm-")
+
+
+def _looks_like_cohere_key_offline(key: str) -> bool:
+    """
+    100% 本机离线识别 Cohere 无前缀 40 位纯字母数字 API Key（不外发任何网络探测）：
+    - 精确 40 位 [A-Za-z0-9]{40}，不含 - / _ / . 等其他平台常用分隔符；
+    - 同时包含大写字母、小写字母与数字（排除 40 位纯十六进制 SHA-1 哈希）；
+    - 排除已知非 Cohere 前缀（AIza / AKIA / ASIA / ghp_ / fgw / adm）。
+    """
+    s = str(key or "").strip()
+    if len(s) != 40 or not re.fullmatch(r"[A-Za-z0-9]{40}", s):
+        return False
+    if re.fullmatch(r"[0-9a-fA-F]{40}", s):
+        return False
+    if s.startswith(("AIza", "AKIA", "ASIA", "fgw", "adm")):
+        return False
+    return bool(re.search(r"[A-Z]", s) and re.search(r"[a-z]", s) and re.search(r"[0-9]", s))
+
+
 def detect_provider_for_key(
     state: GatewayState,
     raw_key: str,
@@ -4803,10 +6351,12 @@ def detect_provider_for_key(
     probe_timeout: float = AUTO_IMPORT_PROBE_TIMEOUT,
     deadline: float = 0.0,
 ) -> dict:
-    """按 Key 前缀与备注本机识别所属欧美/加拿大免费 AI 平台；默认 100% 离线，绝不向第三方外发未知密钥。"""
+    """按 Key 前缀、格式特征与备注本机识别所属欧美/加拿大免费 AI 平台；默认 100% 离线，绝不向第三方外发未知密钥。"""
     key = str(raw_key or "").replace("\r", "").replace("\n", "").strip()
     if key.startswith(DPAPI_ENC_PREFIX):
         return {"ok": False, "probed": False, "error": f"检测到未解密的 DPAPI 密文（{DPAPI_ENC_PREFIX}...），请粘贴原始明文 API Key"}
+    if _is_local_gateway_secret(key):
+        return {"ok": False, "probed": False, "error": "这是本机网关密钥（fgw- / adm-），不是上游 AI 平台的 Key！请改填 Google / NVIDIA / Cohere / Cloudflare 等平台申请的 API Key"}
     if _has_control_chars(key) or any(ch.isspace() for ch in key):
         return {"ok": False, "probed": False, "error": "密钥包含非法空白或控制字符，请检查粘贴内容"}
     if len(key) < 12:
@@ -4824,7 +6374,7 @@ def detect_provider_for_key(
         return {"ok": True, "probed": False, "provider": "openrouter", "platform_name": "OpenRouter"}
     if key.startswith("gsk_"):
         return {"ok": True, "probed": False, "provider": "groq", "platform_name": "Groq Cloud"}
-    if key.startswith("cfut_"):
+    if key.startswith(("cfut_", "cfat_")):
         final_acc = acc_id or _find_saved_cloudflare_account_id(state)
         if not final_acc:
             return {"ok": False, "probed": False, "error": "识别为 Cloudflare Token，请在同行附上 32 位 Account ID（格式：备注, AccountID, Token）"}
@@ -4834,8 +6384,11 @@ def detect_provider_for_key(
         return {"ok": True, "probed": False, "provider": "cloudflare", "platform_name": "Cloudflare Workers AI", "account_id": acc_id}
 
     label_low = str(label or "").strip().lower()
-    if "cohere" in label_low:
+    if "cohere" in label_low or "科希尔" in label_low:
         return {"ok": True, "probed": False, "provider": "cohere", "platform_name": "Cohere (加拿大 · 备注识别)"}
+
+    if _looks_like_cohere_key_offline(key):
+        return {"ok": True, "probed": False, "provider": "cohere", "platform_name": "Cohere (加拿大 · 40位特征离线识别)"}
 
     if allow_network_probe:
         def _rem_timeout() -> float:
@@ -5062,13 +6615,13 @@ def auto_import_keys_batch(
             }
         elif prov == "groq":
             spec = {
-                "name": f"Groq {tag_prefix}- Llama 3.3 70B (P3)",
-                "provider": "groq_llama",
+                "name": f"Groq {tag_prefix}- GPT-OSS 120B (P4 100次/天)",
+                "provider": "groq_gpt_oss_120b",
                 "base_url": "https://api.groq.com/openai/v1",
-                "model": "llama-3.3-70b-versatile",
-                "priority": 3,
-                "daily_limit": 1000,
-                "rpm_limit": 30,
+                "model": "openai/gpt-oss-120b",
+                "priority": 4,
+                "daily_limit": 100,
+                "rpm_limit": 10,
                 "enabled": True,
                 "use_proxy": True,
             }
@@ -5196,11 +6749,35 @@ def run_due_cooldown_retests(state: GatewayState, max_per_tick: int = 3) -> int:
             state.record_failure(cid, ch["name"], ch["model"], 0, f"后台复测异常: {e}", 0)
             continue
         if res.get("ok"):
+            with state.lock:
+                st_ok = state._ensure_stat(cid)
+                st_ok["retest_net_failures"] = 0
+                st_ok["key_invalid"] = False
+                st_ok["key_invalid_reason"] = ""
             state.add_log("success", "冷却到期自动复测恢复", channel_name=ch["name"], model=ch["model"], status=200, latency_ms=int(res.get("latency_ms") or 0), detail="渠道已恢复就绪")
         else:
             st_code = int(res.get("status") or 0)
-            if st_code in (0, 401, 402, 403, 404, 408, 429, 500, 502, 503, 504):
-                state.record_failure(cid, ch["name"], ch["model"], st_code, f"后台复测仍不可用: {res.get('message', '')}", int(res.get("latency_ms") or 0))
+            lat_ms = int(res.get("latency_ms") or 0)
+            # 本地配额/冷却拦截返回的 429 (local_limit=True) 不覆盖上游冷却时间
+            if res.get("local_limit"):
+                continue
+            if st_code in (0, 400, 401, 402, 403, 404, 408, 429, 500, 502, 503, 504):
+                retest_override = None
+                if st_code == 0:
+                    with state.lock:
+                        st_net = state._ensure_stat(cid)
+                        st_net["retest_net_failures"] = int(st_net.get("retest_net_failures") or 0) + 1
+                        if st_net["retest_net_failures"] >= 2:
+                            retest_override = False
+                state.record_failure(
+                    cid,
+                    ch["name"],
+                    ch["model"],
+                    st_code,
+                    f"后台复测仍不可用: {res.get('message', '')}",
+                    lat_ms,
+                    allow_retest_override=retest_override,
+                )
     return tested
 
 
@@ -5227,6 +6804,667 @@ def stop_background_retest_worker(state: GatewayState):
     state._retest_stop_event.set()
 
 
+# ==============================================================================
+# 跨平台一键在线自动更新引擎（严格限定官方 GitHub Releases + SHA-256 强校验 + 零接触用户配置）
+# ==============================================================================
+
+_UPDATE_PRIVATE_NAMES = frozenset({
+    "config.json", "usage_stats.json", "gateway_logs.jsonl", ".env",
+})
+_UPDATE_PRIVATE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".bak")
+_UPDATE_PUBLIC_DOCS = ("README.md", "RELEASE_NOTES.md", "LICENSE", "config.example.json")
+
+
+def parse_semver(ver: str):
+    """解析语义化版本号 (major, minor, patch)，支持可选前导 'v'；格式不合法返回 None。"""
+    s = str(ver or "").strip()
+    if s.lower().startswith("v"):
+        s = s[1:]
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", s)
+    if not m:
+        return None
+    return int(m.group(1)), int(m.group(2)), int(m.group(3))
+
+
+def is_newer_version(latest: str, current: str = APP_VERSION) -> bool:
+    lv = parse_semver(latest)
+    cv = parse_semver(current)
+    return bool(lv is not None and cv is not None and lv > cv)
+
+
+def detect_update_target(version: str, sys_platform: str = None, machine: str = None, is_frozen: bool = None) -> tuple:
+    """按当前系统、CPU 架构与运行形态自动匹配官方发布资产文件名，返回 (asset_name, mode)。"""
+    v_tuple = parse_semver(version)
+    v_clean = f"{v_tuple[0]}.{v_tuple[1]}.{v_tuple[2]}" if v_tuple else str(version or "").lstrip("vV").strip()
+    frozen = getattr(sys, "frozen", False) if is_frozen is None else bool(is_frozen)
+    plat = (sys_platform or sys.platform or "").lower()
+    arch = (machine or platform.machine() or "").lower()
+
+    if not frozen:
+        return f"FreeAIGateway-v{v_clean}-Source.zip", "source"
+    if plat.startswith("win") or (sys_platform is None and os.name == "nt"):
+        return f"FreeAIGateway-v{v_clean}-Windows.zip", "windows_frozen"
+    if plat == "darwin":
+        if arch in ("arm64", "aarch64"):
+            return f"FreeAIGateway-v{v_clean}-macOS-arm64.zip", "macos_frozen"
+        return f"FreeAIGateway-v{v_clean}-macOS-Intel.zip", "macos_frozen"
+    return f"FreeAIGateway-v{v_clean}-Source.zip", "source"
+
+
+def _is_allowed_update_url(url: str) -> bool:
+    """严格限定更新下载源为官方 GitHub Releases HTTPS 域名白名单，拒绝任意第三方或降级 HTTP。"""
+    s = str(url or "").strip()
+    if not s or _has_control_chars(s):
+        return False
+    try:
+        p = urllib.parse.urlparse(s)
+    except ValueError:
+        return False
+    if (p.scheme or "").lower() != "https":
+        return False
+    if p.username or p.password:
+        return False
+    host = (p.hostname or "").lower()
+    return host in UPDATE_ALLOWED_HOSTS
+
+
+class UpdateRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """允许 GitHub Releases 跳转到官方对象存储域名，但严禁跳离白名单或协议降级。"""
+
+    def __init__(self, using_proxy: bool = False, proxy_remote_dns: bool = False):
+        super().__init__()
+        self.using_proxy = using_proxy
+        self.proxy_remote_dns = bool(proxy_remote_dns)
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        resolved_new = urllib.parse.urljoin(req.full_url, newurl)
+        if not _is_allowed_update_url(resolved_new):
+            raise urllib.error.URLError("安全拦截：更新下载跳转目标不在官方 GitHub 白名单域名内")
+        ok, err = validate_upstream_url(
+            resolved_new,
+            allow_loopback_http=False,
+            resolve_dns=not (self.using_proxy and self.proxy_remote_dns),
+            using_proxy=self.using_proxy,
+        )
+        if not ok:
+            raise urllib.error.URLError(f"安全拦截：更新目标地址不可信: {err}")
+        new_req = super().redirect_request(req, fp, code, msg, headers, resolved_new)
+        if new_req is not None:
+            new_req.headers.pop("Authorization", None)
+            new_req.unredirected_hdrs.pop("Authorization", None)
+        return new_req
+
+
+def _build_update_opener(state: GatewayState):
+    with state.lock:
+        proxy_url = str(state.config.get("default_proxy", "")).strip()
+        proxy_remote_dns = bool(state.config.get("proxy_remote_dns", False))
+    if proxy_url.startswith(DPAPI_ENC_PREFIX):
+        proxy_url = ""
+    ssl_ctx = _create_verified_ssl_context()
+    use_proxy = bool(proxy_url) or proxy_remote_dns
+    handlers = [
+        UpdateRedirectHandler(using_proxy=use_proxy, proxy_remote_dns=proxy_remote_dns),
+        PinnedHTTPSHandler(context=ssl_ctx, proxy_remote_dns=proxy_remote_dns),
+    ]
+    if proxy_url:
+        handlers.append(urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url}))
+    return urllib.request.build_opener(*handlers), proxy_url, proxy_remote_dns
+
+
+def parse_sha256sums_for_asset(sha_text: str, asset_name: str) -> str:
+    """从 SHA256SUMS.txt 解析指定资产文件名的 64 位小写 SHA-256 哈希；找不到返回空串。"""
+    target = os.path.basename(str(asset_name or "").strip())
+    if not target:
+        return ""
+    for raw_line in str(sha_text or "").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.match(r"^([0-9a-fA-F]{64})\s+\*?(.+)$", line)
+        if not m:
+            continue
+        digest = m.group(1).lower()
+        fname = os.path.basename(m.group(2).strip())
+        if fname == target:
+            return digest
+    return ""
+
+
+def _safe_extract_update_zip(zip_path: str, dest_dir: str) -> str:
+    """安全解压官方更新包：严格防 Zip-Slip 路径穿越、防符号链接、防压缩炸弹、严禁包含用户隐私配置文件。"""
+    dest_real = os.path.realpath(dest_dir)
+    os.makedirs(dest_real, exist_ok=True)
+    total_size = 0
+    max_total_bytes = 260 * 1024 * 1024
+    max_entries = 5000
+    top_dirs = set()
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        infos = zf.infolist()
+        if not infos or len(infos) > max_entries:
+            raise ValueError("更新压缩包条目数异常，已拒绝解压")
+        for info in infos:
+            name = info.filename.replace("\\", "/")
+            if not name or name.startswith("/") or re.match(r"^[A-Za-z]:", name):
+                raise ValueError(f"安全拦截：更新包包含绝对路径 ({name})")
+            parts = [p for p in name.split("/") if p]
+            if not parts or any(p in ("..", ".") for p in parts):
+                raise ValueError(f"安全拦截：更新包包含越界路径 ({name})")
+            mode_bits = (info.external_attr >> 16) & 0o170000
+            if mode_bits == 0o120000:
+                raise ValueError(f"安全拦截：更新包禁止包含符号链接 ({name})")
+            base_low = parts[-1].lower()
+            is_public_certifi_bundle = len(parts) >= 2 and "/".join(parts[-2:]).lower() == "certifi/cacert.pem"
+            if (not is_public_certifi_bundle) and (
+                base_low in _UPDATE_PRIVATE_NAMES
+                or base_low.startswith(("config.json.", "usage_stats.json.", "gateway_logs.jsonl.", ".env."))
+                or base_low.endswith(_UPDATE_PRIVATE_SUFFIXES)
+            ):
+                raise ValueError(f"安全拦截：更新包不应包含用户私有配置文件 ({name})")
+            total_size += max(0, int(info.file_size))
+            if total_size > max_total_bytes:
+                raise ValueError("安全拦截：更新包解压体积超出安全上限")
+            target_path = os.path.realpath(os.path.join(dest_real, *parts))
+            if os.path.commonpath([dest_real, target_path]) != dest_real:
+                raise ValueError(f"安全拦截：更新包路径逃逸 ({name})")
+            top_dirs.add(parts[0])
+
+        for info in infos:
+            name = info.filename.replace("\\", "/")
+            parts = [p for p in name.split("/") if p]
+            target_path = os.path.join(dest_real, *parts)
+            if info.is_dir() or name.endswith("/"):
+                os.makedirs(target_path, exist_ok=True)
+                continue
+            os.makedirs(os.path.dirname(target_path), exist_ok=True)
+            with zf.open(info, "r") as src, open(target_path, "wb") as dst:
+                shutil.copyfileobj(src, dst, length=65536)
+            if os.name != "nt":
+                unix_mode = (info.external_attr >> 16) & 0o777
+                if unix_mode & 0o111:
+                    try:
+                        os.chmod(target_path, 0o755)
+                    except OSError:
+                        pass
+
+    if len(top_dirs) == 1:
+        sole = os.path.join(dest_real, next(iter(top_dirs)))
+        if os.path.isdir(sole):
+            return sole
+    return dest_real
+
+
+def check_for_updates(state: GatewayState, silent: bool = False) -> dict:
+    """查询 GitHub Releases 最新稳定版本，按当前平台匹配安装包与 SHA256SUMS.txt。"""
+    api_url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with state._update_lock:
+        if state.update_state.get("status") in ("downloading", "verifying", "extracting", "restarting"):
+            return dict(state.update_state)
+        state.update_state["status"] = "checking"
+        state.update_state["error"] = ""
+
+    try:
+        opener, proxy_url, proxy_remote_dns = _build_update_opener(state)
+        ok_u, err_u = validate_upstream_url(
+            api_url,
+            allow_loopback_http=False,
+            resolve_dns=not (proxy_remote_dns and (bool(proxy_url) or proxy_remote_dns)),
+            using_proxy=bool(proxy_url) or proxy_remote_dns,
+        )
+        if not ok_u:
+            raise RuntimeError(err_u)
+        req = urllib.request.Request(
+            api_url,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": f"FreeAIGateway/{APP_VERSION}",
+            },
+            method="GET",
+        )
+        with opener.open(req, timeout=15) as resp:
+            raw = resp.read(512 * 1024).decode("utf-8", errors="replace")
+        rel = json.loads(raw)
+        if not isinstance(rel, dict):
+            raise RuntimeError("GitHub Releases 返回格式无效")
+        tag = str(rel.get("tag_name") or "").strip()
+        parsed_v = parse_semver(tag)
+        if parsed_v is None:
+            raise RuntimeError(f"无法识别的版本标签: {tag}")
+        latest_ver = f"{parsed_v[0]}.{parsed_v[1]}.{parsed_v[2]}"
+        has_upd = is_newer_version(latest_ver, APP_VERSION)
+        asset_name, mode = detect_update_target(latest_ver)
+        assets = rel.get("assets") if isinstance(rel.get("assets"), list) else []
+        asset_map = {}
+        for a in assets:
+            if isinstance(a, dict) and a.get("name") and a.get("browser_download_url"):
+                asset_map[str(a["name"]).strip()] = str(a["browser_download_url"]).strip()
+
+        asset_url = asset_map.get(asset_name, "")
+        sha_url = asset_map.get("SHA256SUMS.txt", "")
+        if not sha_url and mode == "windows_frozen":
+            sha_url = asset_map.get("SHA256SUMS-Windows.txt", "")
+        if asset_url and not _is_allowed_update_url(asset_url):
+            asset_url = ""
+        if sha_url and not _is_allowed_update_url(sha_url):
+            sha_url = ""
+
+        html_url = str(rel.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases").strip()
+        if not _is_allowed_update_url(html_url):
+            html_url = f"https://github.com/{GITHUB_REPO}/releases"
+        notes = str(rel.get("body") or "").strip()[:4000]
+
+        if has_upd and asset_url and sha_url:
+            st_label = "available"
+            msg = f"发现新版本 v{latest_ver}（匹配 {asset_name}），支持 SHA-256 校验后原地一键更新并自动保留全部密钥与配置"
+        elif has_upd:
+            st_label = "available_manual"
+            msg = f"发现新版本 v{latest_ver}，但该 Release 暂缺 {asset_name} 或 SHA256SUMS.txt，请前往 GitHub Releases 页面查看"
+        else:
+            st_label = "up_to_date"
+            msg = f"当前 v{APP_VERSION} 已是最新版本"
+
+        with state._update_lock:
+            state.update_state.update({
+                "status": st_label,
+                "current_version": APP_VERSION,
+                "latest_version": latest_ver,
+                "has_update": has_upd,
+                "release_url": html_url,
+                "release_notes": notes,
+                "asset_name": asset_name,
+                "asset_url": asset_url,
+                "sha_url": sha_url,
+                "mode": mode,
+                "checked_at": now_str,
+                "progress_percent": 0,
+                "message": msg,
+                "error": "",
+            })
+            snap = dict(state.update_state)
+        if not silent or has_upd:
+            state.add_log("info", "检查版本更新", detail=msg)
+        return snap
+    except Exception as e:
+        err_clean = sanitize_error_text(str(e), 180, secrets_to_redact=state.collect_all_secrets())
+        with state._update_lock:
+            state.update_state.update({
+                "status": "error" if not silent else "idle",
+                "checked_at": now_str,
+                "message": "" if silent else f"检查更新失败: {err_clean}",
+                "error": "" if silent else err_clean,
+            })
+            return dict(state.update_state)
+
+
+def _apply_source_update_in_place(extracted_root: str, target_dir: str) -> int:
+    """源码运行模式下安全原地替换程序文件，严禁触碰 config.json / usage_stats.json / 日志 / 备份目录。"""
+    skip_dirs = {".git", ".security-backups", ".build_venv", ".venv", "__pycache__", "dist", "build"}
+    copied = 0
+    for root_p, dirs, files in os.walk(extracted_root):
+        dirs[:] = [d for d in dirs if d not in skip_dirs]
+        rel_dir = os.path.relpath(root_p, extracted_root)
+        for fname in files:
+            low = fname.lower()
+            if low in _UPDATE_PRIVATE_NAMES or low.startswith(("config.json.", "usage_stats.json.", "gateway_logs.jsonl.", ".env.")) or low.endswith(_UPDATE_PRIVATE_SUFFIXES):
+                continue
+            src_f = os.path.join(root_p, fname)
+            dst_dir = target_dir if rel_dir == "." else os.path.join(target_dir, rel_dir)
+            os.makedirs(dst_dir, exist_ok=True)
+            dst_f = os.path.join(dst_dir, fname)
+            tmp_f = dst_f + ".upd.tmp"
+            shutil.copy2(src_f, tmp_f)
+            os.replace(tmp_f, dst_f)
+            copied += 1
+    return copied
+
+
+def _launch_installer_and_restart(state: GatewayState, extracted_root: str, mode: str, target_dir: str, work_dir: str):
+    """拉起独立替换进程，等待当前进程退出后原子替换程序文件（保留全部用户配置）并自动拉起新版。"""
+    cur_pid = os.getpid()
+    cli_args = [a for a in sys.argv[1:] if a]
+
+    if mode == "windows_frozen":
+        exe_candidates = [
+            f for f in os.listdir(extracted_root)
+            if f.lower().endswith(".exe") and os.path.isfile(os.path.join(extracted_root, f))
+        ]
+        if not exe_candidates or not os.path.isdir(os.path.join(extracted_root, "_internal")):
+            raise RuntimeError("更新包缺少 Windows 主程序或 _internal 运行库")
+        new_exe_name = "FreeAIGateway.exe" if "FreeAIGateway.exe" in exe_candidates else sorted(exe_candidates)[0]
+        ps_path = os.path.join(work_dir, "apply_update.ps1")
+
+        def _ps_quote(s: str) -> str:
+            return "'" + str(s).replace("'", "''") + "'"
+
+        args_ps = "@(" + ", ".join(_ps_quote(a) for a in cli_args) + ")"
+        docs_ps = "@(" + ", ".join(_ps_quote(d) for d in _UPDATE_PUBLIC_DOCS) + ")"
+        script = f"""$ErrorActionPreference = 'Stop'
+$targetPid = {cur_pid}
+$srcDir = {_ps_quote(extracted_root)}
+$dstDir = {_ps_quote(target_dir)}
+$workDir = {_ps_quote(work_dir)}
+$newExeName = {_ps_quote(new_exe_name)}
+$launchArgs = {args_ps}
+$docs = {docs_ps}
+$bakDir = Join-Path $dstDir '.update_backup_prev'
+
+for ($i = 0; $i -lt 100; $i++) {{
+    if (-not (Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) {{ break }}
+    Start-Sleep -Milliseconds 250
+}}
+Start-Sleep -Milliseconds 400
+
+if (Test-Path $bakDir) {{ Remove-Item -Recurse -Force $bakDir -ErrorAction SilentlyContinue }}
+New-Item -ItemType Directory -Path $bakDir -Force | Out-Null
+
+try {{
+    Get-ChildItem -Path $dstDir -Filter 'FreeAIGateway*.exe' -File -ErrorAction SilentlyContinue | ForEach-Object {{
+        Move-Item -Path $_.FullName -Destination (Join-Path $bakDir $_.Name) -Force
+    }}
+    $oldInternal = Join-Path $dstDir '_internal'
+    if (Test-Path $oldInternal) {{
+        Move-Item -Path $oldInternal -Destination (Join-Path $bakDir '_internal') -Force
+    }}
+    Copy-Item -Path (Join-Path $srcDir $newExeName) -Destination (Join-Path $dstDir $newExeName) -Force
+    Copy-Item -Path (Join-Path $srcDir '_internal') -Destination (Join-Path $dstDir '_internal') -Recurse -Force
+    foreach ($d in $docs) {{
+        $sf = Join-Path $srcDir $d
+        if (Test-Path $sf) {{ Copy-Item -Path $sf -Destination (Join-Path $dstDir $d) -Force }}
+    }}
+    Remove-Item -Recurse -Force $bakDir -ErrorAction SilentlyContinue
+}} catch {{
+    # 回滚保护：确保原程序完整恢复
+    Get-ChildItem -Path $dstDir -Filter 'FreeAIGateway*.exe' -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    if (Test-Path (Join-Path $dstDir '_internal')) {{ Remove-Item -Recurse -Force (Join-Path $dstDir '_internal') -ErrorAction SilentlyContinue }}
+    Get-ChildItem -Path $bakDir -ErrorAction SilentlyContinue | ForEach-Object {{
+        Move-Item -Path $_.FullName -Destination (Join-Path $dstDir $_.Name) -Force -ErrorAction SilentlyContinue
+    }}
+    Remove-Item -Recurse -Force $bakDir -ErrorAction SilentlyContinue
+    throw
+}}
+
+$newExePath = Join-Path $dstDir $newExeName
+if ($launchArgs.Count -gt 0) {{
+    Start-Process -FilePath $newExePath -ArgumentList $launchArgs -WorkingDirectory $dstDir
+}} else {{
+    Start-Process -FilePath $newExePath -WorkingDirectory $dstDir
+}}
+Start-Sleep -Milliseconds 600
+Remove-Item -Recurse -Force $workDir -ErrorAction SilentlyContinue
+"""
+        with open(ps_path, "w", encoding="utf-8-sig") as f:
+            f.write(script)
+        flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", ps_path],
+            close_fds=True,
+            creationflags=flags,
+        )
+    elif mode == "macos_frozen":
+        new_bin = os.path.join(extracted_root, "FreeAIGateway")
+        if not os.path.isfile(new_bin):
+            raise RuntimeError("更新包缺少 macOS 主程序 FreeAIGateway")
+        sh_path = os.path.join(work_dir, "apply_update.sh")
+
+        def _sh_quote(s: str) -> str:
+            return "'" + str(s).replace("'", "'\"'\"'") + "'"
+
+        args_sh = " ".join(_sh_quote(a) for a in cli_args)
+        script = f"""#!/bin/sh
+set -e
+PID={cur_pid}
+SRC={_sh_quote(extracted_root)}
+DST={_sh_quote(target_dir)}
+WORK={_sh_quote(work_dir)}
+BAK="$DST/.update_backup_prev"
+
+i=0
+while kill -0 "$PID" 2>/dev/null && [ $i -lt 100 ]; do
+  sleep 0.25
+  i=$((i + 1))
+done
+sleep 0.3
+
+rm -rf "$BAK"
+mkdir -p "$BAK"
+if [ -f "$DST/FreeAIGateway" ]; then
+  cp -p "$DST/FreeAIGateway" "$BAK/FreeAIGateway"
+fi
+
+if cp -f "$SRC/FreeAIGateway" "$DST/FreeAIGateway.new"; then
+  mv -f "$DST/FreeAIGateway.new" "$DST/FreeAIGateway"
+  chmod +x "$DST/FreeAIGateway"
+  xattr -d com.apple.quarantine "$DST/FreeAIGateway" 2>/dev/null || true
+  if [ -f "$SRC/点我启动.command" ]; then
+    cp -f "$SRC/点我启动.command" "$DST/点我启动.command"
+    chmod +x "$DST/点我启动.command"
+    xattr -d com.apple.quarantine "$DST/点我启动.command" 2>/dev/null || true
+  fi
+  for f in "macOS运行说明.txt" "README.md" "RELEASE_NOTES.md" "LICENSE" "config.example.json"; do
+    [ -f "$SRC/$f" ] && cp -f "$SRC/$f" "$DST/$f" || true
+  done
+  rm -rf "$BAK"
+else
+  [ -f "$BAK/FreeAIGateway" ] && mv -f "$BAK/FreeAIGateway" "$DST/FreeAIGateway" || true
+  rm -rf "$BAK"
+  exit 1
+fi
+
+cd "$DST"
+nohup "$DST/FreeAIGateway" {args_sh} >/dev/null 2>&1 &
+rm -rf "$WORK"
+"""
+        with open(sh_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(script)
+        os.chmod(sh_path, 0o755)
+        subprocess.Popen(["/bin/sh", sh_path], start_new_session=True, close_fds=True)
+    else:
+        if not os.path.isfile(os.path.join(extracted_root, "gateway.py")):
+            raise RuntimeError("源码更新包缺少 gateway.py")
+        _apply_source_update_in_place(extracted_root, target_dir)
+        entry_script = os.path.abspath(sys.argv[0]) if sys.argv else os.path.join(target_dir, "gateway.py")
+        if os.name == "nt":
+            ps_path = os.path.join(work_dir, "relaunch_source.ps1")
+            def _ps_quote(s: str) -> str:
+                return "'" + str(s).replace("'", "''") + "'"
+            all_args = [entry_script] + cli_args
+            args_ps = "@(" + ", ".join(_ps_quote(a) for a in all_args) + ")"
+            script = f"""$targetPid = {cur_pid}
+for ($i = 0; $i -lt 80; $i++) {{
+    if (-not (Get-Process -Id $targetPid -ErrorAction SilentlyContinue)) {{ break }}
+    Start-Sleep -Milliseconds 250
+}}
+Start-Process -FilePath {_ps_quote(sys.executable)} -ArgumentList {args_ps} -WorkingDirectory {_ps_quote(target_dir)}
+Start-Sleep -Milliseconds 400
+Remove-Item -Recurse -Force {_ps_quote(work_dir)} -ErrorAction SilentlyContinue
+"""
+            with open(ps_path, "w", encoding="utf-8-sig") as f:
+                f.write(script)
+            flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            subprocess.Popen(
+                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", ps_path],
+                close_fds=True,
+                creationflags=flags,
+            )
+        else:
+            sh_path = os.path.join(work_dir, "relaunch_source.sh")
+            def _sh_quote(s: str) -> str:
+                return "'" + str(s).replace("'", "'\"'\"'") + "'"
+            cmd_line = " ".join(_sh_quote(a) for a in ([sys.executable, entry_script] + cli_args))
+            script = f"""#!/bin/sh
+PID={cur_pid}
+i=0
+while kill -0 "$PID" 2>/dev/null && [ $i -lt 80 ]; do
+  sleep 0.25
+  i=$((i + 1))
+done
+cd {_sh_quote(target_dir)}
+nohup {cmd_line} >/dev/null 2>&1 &
+rm -rf {_sh_quote(work_dir)}
+"""
+            with open(sh_path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(script)
+            os.chmod(sh_path, 0o755)
+            subprocess.Popen(["/bin/sh", sh_path], start_new_session=True, close_fds=True)
+
+    with state.lock:
+        cb = state._shutdown_callback
+    if cb is not None:
+        threading.Timer(0.7, cb).start()
+
+
+def download_verify_and_apply_update(state: GatewayState, target_dir: str = "") -> dict:
+    """下载官方 Release 包、严格核验 SHA256SUMS.txt、安全解压并触发原地替换重启（保留全部用户配置与密钥）。"""
+    snap = state.get_update_status()
+    if not snap.get("has_update") or not snap.get("asset_url") or not snap.get("sha_url"):
+        snap = check_for_updates(state, silent=False)
+    if not snap.get("has_update"):
+        return {"ok": False, "message": snap.get("message") or f"当前 v{APP_VERSION} 已是最新版本"}
+    asset_name = str(snap.get("asset_name") or "")
+    asset_url = str(snap.get("asset_url") or "")
+    sha_url = str(snap.get("sha_url") or "")
+    mode = str(snap.get("mode") or "source")
+    latest_ver = str(snap.get("latest_version") or "")
+    if not asset_url or not sha_url or not _is_allowed_update_url(asset_url) or not _is_allowed_update_url(sha_url):
+        return {"ok": False, "message": f"该版本暂缺 {asset_name} 或官方 SHA256SUMS.txt 校验文件，无法自动更新"}
+
+    work_dir = tempfile.mkdtemp(prefix="free_ai_gateway_update_")
+    try:
+        opener, proxy_url, proxy_remote_dns = _build_update_opener(state)
+        use_proxy = bool(proxy_url) or proxy_remote_dns
+
+        with state._update_lock:
+            state.update_state.update({
+                "status": "downloading",
+                "progress_percent": 3,
+                "message": "正在下载官方 SHA256SUMS.txt 校验清单...",
+                "error": "",
+            })
+
+        ok_s, err_s = validate_upstream_url(sha_url, allow_loopback_http=False, resolve_dns=not (proxy_remote_dns and use_proxy), using_proxy=use_proxy)
+        if not ok_s:
+            raise RuntimeError(err_s)
+        sha_req = urllib.request.Request(sha_url, headers={"User-Agent": f"FreeAIGateway/{APP_VERSION}"}, method="GET")
+        with opener.open(sha_req, timeout=20) as resp:
+            sha_text = resp.read(256 * 1024).decode("utf-8", errors="replace")
+        expected_sha = parse_sha256sums_for_asset(sha_text, asset_name)
+        if not expected_sha:
+            raise RuntimeError(f"安全拦截：SHA256SUMS.txt 中未找到 {asset_name} 的校验码，已中止更新")
+
+        ok_a, err_a = validate_upstream_url(asset_url, allow_loopback_http=False, resolve_dns=not (proxy_remote_dns and use_proxy), using_proxy=use_proxy)
+        if not ok_a:
+            raise RuntimeError(err_a)
+        zip_path = os.path.join(work_dir, asset_name)
+        dl_req = urllib.request.Request(asset_url, headers={"User-Agent": f"FreeAIGateway/{APP_VERSION}"}, method="GET")
+        hasher = hashlib.sha256()
+        downloaded = 0
+        with opener.open(dl_req, timeout=60) as resp, open(zip_path, "wb") as out_f:
+            cl_hdr = resp.headers.get("Content-Length") or "0"
+            total_bytes = int(cl_hdr) if cl_hdr.isdigit() else 0
+            if total_bytes > MAX_UPDATE_ZIP_BYTES:
+                raise RuntimeError("安全拦截：更新包大小超出安全上限")
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                downloaded += len(chunk)
+                if downloaded > MAX_UPDATE_ZIP_BYTES:
+                    raise RuntimeError("安全拦截：更新包体积超出安全上限，已中止下载")
+                out_f.write(chunk)
+                hasher.update(chunk)
+                if total_bytes > 0:
+                    pct = min(85, max(5, int(downloaded * 80 / total_bytes) + 5))
+                    with state._update_lock:
+                        state.update_state["progress_percent"] = pct
+                        state.update_state["message"] = f"正在下载 v{latest_ver} ({downloaded // 1024} KB / {total_bytes // 1024} KB)..."
+
+        with state._update_lock:
+            state.update_state.update({
+                "status": "verifying",
+                "progress_percent": 90,
+                "message": "下载完成，正在核验 SHA-256 数字指纹...",
+            })
+        actual_sha = hasher.hexdigest().lower()
+        if not hmac.compare_digest(actual_sha, expected_sha):
+            raise RuntimeError(f"安全拦截：安装包 SHA-256 校验失败（期望 {expected_sha[:12]}...，实际 {actual_sha[:12]}...），已中止更新")
+
+        with state._update_lock:
+            state.update_state.update({
+                "status": "extracting",
+                "progress_percent": 95,
+                "message": "SHA-256 校验通过！正在安全解压并准备原地替换...",
+            })
+        staging_dir = os.path.join(work_dir, "staging")
+        extracted_root = _safe_extract_update_zip(zip_path, staging_dir)
+
+        dst_dir = target_dir or BASE_DIR
+        with state._update_lock:
+            state.update_state.update({
+                "status": "restarting",
+                "progress_percent": 100,
+                "message": f"校验通过！正在原地更新到 v{latest_ver} 并自动重启（所有配置与密钥保持不变）...",
+            })
+        state.add_log("success", "开始自动更新", detail=f"v{APP_VERSION} -> v{latest_ver} ({asset_name}，SHA-256 已验证)")
+        _launch_installer_and_restart(state, extracted_root, mode, dst_dir, work_dir)
+        return {"ok": True, "message": f"正在更新至 v{latest_ver} 并自动重启..."}
+    except Exception as e:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        err_clean = sanitize_error_text(str(e), 220, secrets_to_redact=state.collect_all_secrets())
+        with state._update_lock:
+            state.update_state.update({
+                "status": "error",
+                "progress_percent": 0,
+                "message": f"自动更新失败: {err_clean}",
+                "error": err_clean,
+            })
+        state.add_log("error", "自动更新失败", detail=err_clean)
+        return {"ok": False, "message": err_clean}
+
+
+def start_apply_update_async(state: GatewayState) -> tuple:
+    with state._update_lock:
+        cur_st = state.update_state.get("status", "idle")
+        if cur_st in ("downloading", "verifying", "extracting", "restarting"):
+            return False, "更新任务正在进行中，请稍候"
+        has_upd = bool(state.update_state.get("has_update"))
+        has_urls = bool(state.update_state.get("asset_url")) and bool(state.update_state.get("sha_url"))
+        if not (has_upd and has_urls):
+            return False, "请先点击「检查更新」确认存在可安装的新版本"
+        state.update_state.update({
+            "status": "downloading",
+            "progress_percent": 1,
+            "message": "正在准备下载新版本...",
+            "error": "",
+        })
+    t = threading.Thread(
+        target=download_verify_and_apply_update,
+        args=(state,),
+        name="GatewayAutoUpdateThread",
+        daemon=True,
+    )
+    t.start()
+    return True, "已启动后台校验与更新任务，请保持页面打开等待自动重启"
+
+
+def start_background_update_check(state: GatewayState, delay_sec: float = 12.0):
+    """启动后延迟静默检查一次新版本，绝不阻塞启动或前台对话。"""
+    def _runner():
+        if state._retest_stop_event.wait(max(0.5, float(delay_sec))):
+            return
+        with state.lock:
+            enabled = bool(state.config.get("auto_check_update", True))
+        if enabled:
+            try:
+                check_for_updates(state, silent=True)
+            except Exception:
+                pass
+
+    t = threading.Thread(target=_runner, name="GatewayUpdateCheckThread", daemon=True)
+    t.start()
+
+
 def test_single_channel(state: GatewayState, ch_id: str) -> dict:
     """管理后台一键测试指定渠道连通性（同时捕获上游实时 x-ratelimit 响应头）"""
     ch = state.get_channel_by_id(ch_id)
@@ -5236,14 +7474,16 @@ def test_single_channel(state: GatewayState, ch_id: str) -> dict:
     with state.lock:
         timeout = min(30, int(state.config.get("request_timeout", 30)))
         default_proxy = state.config.get("default_proxy", "")
+        proxy_remote_dns = bool(state.config.get("proxy_remote_dns", False))
         disable_thinking = bool(state.config.get("disable_thinking", True))
 
-    proxy_url, _ = resolve_channel_proxy(ch, default_proxy)
+    proxy_url, bypass_env = resolve_channel_proxy(ch, default_proxy)
+    remote_dns_on = proxy_remote_dns and not bypass_env
     ok_u, clean_or_err = validate_upstream_url(
         ch.get("base_url", ""),
         allow_loopback_http=True,
-        resolve_dns=True,
-        using_proxy=bool(proxy_url),
+        resolve_dns=not remote_dns_on,
+        using_proxy=bool(proxy_url) or remote_dns_on,
     )
     if not ok_u:
         return {"ok": False, "status": 400, "latency_ms": 0, "message": clean_or_err}
@@ -5266,12 +7506,13 @@ def test_single_channel(state: GatewayState, ch_id: str) -> dict:
 
     slot_ok, slot_reason = state.try_reserve_dispatch_slot(ch_id)
     if not slot_ok:
-        return {"ok": False, "status": 429, "message": slot_reason}
+        return {"ok": False, "status": 429, "latency_ms": 0, "local_limit": True, "message": slot_reason}
     request_secrets = state.collect_all_secrets(
         [ch.get("api_key", "")] + list((ch.get("extra_headers") or {}).values())
     )
     t0 = time.monotonic()
-    status, resp_headers, resp_or_err, _ = open_upstream_request(ch, payload, timeout, default_proxy)
+    ch_req = dict(ch, _proxy_remote_dns=True) if remote_dns_on else ch
+    status, resp_headers, resp_or_err, _ = open_upstream_request(ch_req, payload, timeout, default_proxy)
     if status in (400, 422) and "chat_template_kwargs" in payload and isinstance(resp_or_err, str) and (
         "chat_template_kwargs" in resp_or_err.lower()
         or "enable_thinking" in resp_or_err.lower()
@@ -5281,10 +7522,10 @@ def test_single_channel(state: GatewayState, ch_id: str) -> dict:
     ):
         retry_ok, retry_reason = state.try_reserve_dispatch_slot(ch_id)
         if not retry_ok:
-            return {"ok": False, "status": 429, "latency_ms": int((time.monotonic() - t0) * 1000), "message": retry_reason}
+            return {"ok": False, "status": 429, "latency_ms": int((time.monotonic() - t0) * 1000), "local_limit": True, "message": retry_reason}
         retry_payload = dict(payload)
         retry_payload.pop("chat_template_kwargs", None)
-        status, resp_headers, resp_or_err, _ = open_upstream_request(ch, retry_payload, timeout, default_proxy)
+        status, resp_headers, resp_or_err, _ = open_upstream_request(ch_req, retry_payload, timeout, default_proxy)
     latency_ms = int((time.monotonic() - t0) * 1000)
 
     state.update_live_ratelimit(ch_id, resp_headers)
@@ -5715,6 +7956,12 @@ def make_handler_class(state: GatewayState):
                 self._send_json(200, state.get_public_config_snapshot())
                 return
 
+            if path == "/api/admin/update/status":
+                if not self._check_admin_auth():
+                    return
+                self._send_json(200, state.get_update_status())
+                return
+
             if path == "/api/admin/logs/export":
                 if not self._check_admin_auth():
                     return
@@ -5831,6 +8078,16 @@ def make_handler_class(state: GatewayState):
                     self._send_json(code, {"ok": ok, "message": msg})
                     return
 
+                if path == "/api/admin/channels/batch-delete":
+                    raw_ids = body.get("ids")
+                    if not isinstance(raw_ids, list):
+                        self._send_json(400, {"ok": False, "message": "参数 ids 必须为渠道 ID 列表"})
+                        return
+                    ok, msg = state.batch_delete_channels(raw_ids)
+                    code = 200 if ok else (404 if "未找到" in msg else (400 if "请" in msg or "最多" in msg else 500))
+                    self._send_json(code, {"ok": ok, "message": msg})
+                    return
+
                 if path == "/api/admin/channels/test":
                     res = test_single_channel(state, str(body.get("id", "")))
                     self._send_json(200, res)
@@ -5879,6 +8136,30 @@ def make_handler_class(state: GatewayState):
                     self._send_json(200 if ok else 500, {"ok": ok, "message": msg})
                     return
 
+                if path == "/api/admin/update/check":
+                    res = check_for_updates(state, silent=False)
+                    self._send_json(200 if res.get("status") != "error" else 502, {"ok": res.get("status") != "error", "update": res, "message": res.get("message", "")})
+                    return
+
+                if path == "/api/admin/update/apply":
+                    ok, msg = start_apply_update_async(state)
+                    self._send_json(200 if ok else 409, {"ok": ok, "message": msg, "update": state.get_update_status()})
+                    return
+
+                if path == "/api/admin/models/scan":
+                    res = scan_pool_models(
+                        state,
+                        verify_live=bool(body.get("verify_live", True)),
+                        ai_advise=bool(body.get("ai_advise", True)),
+                    )
+                    self._send_json(200 if res.get("ok") else 400, res)
+                    return
+
+                if path == "/api/admin/models/apply-sync":
+                    ok, msg = apply_model_sync(state, body)
+                    self._send_json(200 if ok else 400, {"ok": ok, "message": msg})
+                    return
+
                 self._send_json(404, {"error": "未知管理接口"})
                 return
 
@@ -5906,6 +8187,7 @@ def make_handler_class(state: GatewayState):
                 disable_thinking = bool(state.config.get("disable_thinking", True))
                 prevent_bilingual_leak = bool(state.config.get("prevent_bilingual_leak", True))
                 default_proxy = state.config.get("default_proxy", "")
+                proxy_remote_dns = bool(state.config.get("proxy_remote_dns", False))
                 max_retries = int(state.config.get("max_retries_per_request", 8))
 
             requested_model = str(payload.get("model", "auto"))
@@ -5967,7 +8249,8 @@ def make_handler_class(state: GatewayState):
                     [ch.get("api_key", "")] + list((ch.get("extra_headers") or {}).values()))
                 all_request_secrets.extend(request_secrets)
                 t0 = time.monotonic()
-                status, resp_headers, resp_or_err, retry_after = open_upstream_request(ch, fwd_payload, timeout, default_proxy)
+                ch_req = dict(ch, _proxy_remote_dns=True) if proxy_remote_dns else ch
+                status, resp_headers, resp_or_err, retry_after = open_upstream_request(ch_req, fwd_payload, timeout, default_proxy)
 
                 if status in (400, 422) and "chat_template_kwargs" in fwd_payload and isinstance(resp_or_err, str) and (
                     "chat_template_kwargs" in resp_or_err.lower()
@@ -5983,7 +8266,7 @@ def make_handler_class(state: GatewayState):
                     cleaned_retry = dict(fwd_payload)
                     cleaned_retry.pop("chat_template_kwargs", None)
                     fwd_payload = cleaned_retry
-                    status, resp_headers, resp_or_err, retry_after = open_upstream_request(ch, fwd_payload, timeout, default_proxy)
+                    status, resp_headers, resp_or_err, retry_after = open_upstream_request(ch_req, fwd_payload, timeout, default_proxy)
 
                 if status in (400, 422) and "reasoning_effort" in fwd_payload and isinstance(resp_or_err, str) and (
                     "reasoning_effort" in resp_or_err.lower()
@@ -5997,7 +8280,7 @@ def make_handler_class(state: GatewayState):
                     cleaned_retry = dict(fwd_payload)
                     cleaned_retry.pop("reasoning_effort", None)
                     fwd_payload = cleaned_retry
-                    status, resp_headers, resp_or_err, retry_after = open_upstream_request(ch, fwd_payload, timeout, default_proxy)
+                    status, resp_headers, resp_or_err, retry_after = open_upstream_request(ch_req, fwd_payload, timeout, default_proxy)
 
                 if status == 400 and isinstance(resp_or_err, str) and (
                     "developer instruction is not enabled" in resp_or_err.lower()
@@ -6176,6 +8459,8 @@ def make_handler_class(state: GatewayState):
                     extra_hdrs = self._localhost_cors_headers()
                     extra_hdrs["X-Gateway-Channel"] = urllib.parse.quote(ch_name)
                     extra_hdrs["X-Gateway-Model"] = urllib.parse.quote(ch_model, safe="/:@.-_")
+                    if pick_meta.get("peak_shed"):
+                        extra_hdrs["X-Gateway-Peak-Shed"] = "1"
                     self._send_json(200, parsed_resp, extra_headers=extra_hdrs)
                     return
 
@@ -6279,7 +8564,9 @@ def main():
     if open_browser:
         threading.Timer(0.8, lambda: webbrowser.open(admin_url)).start()
 
+    state.register_shutdown_callback(lambda: threading.Thread(target=server.shutdown, daemon=True).start())
     start_background_retest_worker(state)
+    start_background_update_check(state)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

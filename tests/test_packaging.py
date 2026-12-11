@@ -74,6 +74,38 @@ class PackagingTests(unittest.TestCase):
             self.assertNotIn(self.name+'-Source/config.json',names)
             self.assertNotIn(self.name+'-Source/gateway_logs.jsonl',names)
 
+    def test_macos_zip_uses_extensionless_binary_and_executable_command_launcher(self):
+        (self.root/'dist'/'FreeAIGateway').write_bytes(b'\xcf\xfa\xed\xfe-macho-test')
+        result=pack.package_macos(self.root,'1.6.1',platform_label='macOS-Intel')
+        self.assertEqual(result.name,'FreeAIGateway-v1.6.1-macOS-Intel.zip')
+        folder='FreeAIGateway-v1.6.1-macOS-Intel'
+        with zipfile.ZipFile(result) as archive:
+            names=archive.namelist()
+            self.assertIn(f'{folder}/FreeAIGateway',names)
+            self.assertIn(f'{folder}/点我启动.command',names)
+            self.assertIn(f'{folder}/macOS运行说明.txt',names)
+            bin_info=archive.getinfo(f'{folder}/FreeAIGateway')
+            cmd_info=archive.getinfo(f'{folder}/点我启动.command')
+            self.assertEqual((bin_info.external_attr >> 16) & 0o777, 0o755)
+            self.assertEqual((cmd_info.external_attr >> 16) & 0o777, 0o755)
+            cmd_bytes=archive.read(f'{folder}/点我启动.command')
+            self.assertNotIn(b'\r\n',cmd_bytes)
+            self.assertIn(b'exec "./FreeAIGateway"',cmd_bytes)
+
+    def test_windows_zip_prefers_version_free_exe_for_auto_update(self):
+        vfree=self.root/'dist'/'FreeAIGateway'
+        (vfree/'_internal'/'certifi').mkdir(parents=True)
+        (vfree/'FreeAIGateway.exe').write_bytes(b'MZ-v162-test')
+        (vfree/'_internal'/'python.dll').write_bytes(b'fake-runtime')
+        (vfree/'_internal'/'certifi'/'cacert.pem').write_text('public-mozilla-ca-bundle')
+        result=pack.package_windows(self.root,'1.6.2')
+        self.assertEqual(result.name,'FreeAIGateway-v1.6.2-Windows.zip')
+        with zipfile.ZipFile(result) as archive:
+            names=archive.namelist()
+            self.assertIn('FreeAIGateway-v1.6.2/FreeAIGateway.exe',names)
+            self.assertIn('FreeAIGateway-v1.6.2/_internal/python.dll',names)
+            self.assertIn('FreeAIGateway-v1.6.2/_internal/certifi/cacert.pem',names)
+
 
 if __name__=='__main__':
     unittest.main()

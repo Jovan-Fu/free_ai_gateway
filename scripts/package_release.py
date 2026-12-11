@@ -17,6 +17,9 @@ PRIVATE_SUFFIXES=('.pem','.key','.p12','.pfx')
 
 
 def private_path(path):
+    posix_low=path.as_posix().lower()
+    if posix_low.endswith('certifi/cacert.pem'):
+        return False
     name_low=path.name.lower()
     return (
         name_low in PRIVATE_NAMES
@@ -34,8 +37,12 @@ def _require(condition, message):
 
 def package_windows(root,version):
     name=f'FreeAIGateway-v{version}'
-    bundle=root/'dist'/name
-    binary=bundle/(name+'.exe')
+    # Prefer version-free FreeAIGateway.exe (keeps shortcuts & auto-update seamless across versions), with legacy fallback
+    bundle=root/'dist'/'FreeAIGateway'
+    binary=bundle/'FreeAIGateway.exe'
+    if not (binary.is_file() and (bundle/'_internal').is_dir()):
+        bundle=root/'dist'/name
+        binary=bundle/(name+'.exe')
     _require(binary.is_file() and (bundle/'_internal').is_dir(), 'Build a complete --onedir bundle first')
     files=[binary]+[p for p in sorted((bundle/'_internal').rglob('*')) if p.is_file()]
     _require(all(not private_path(p.relative_to(bundle)) for p in files), 'Unexpected private file in dependencies')
@@ -48,14 +55,45 @@ def package_windows(root,version):
     return output
 
 
-def package_macos(root,version):
+def _write_exec_entry(archive, arcname, data, mode=0o755):
+    info=zipfile.ZipInfo(arcname)
+    info.compress_type=zipfile.ZIP_DEFLATED
+    info.create_system=3  # Unix permissions preserved on macOS/Linux extractors
+    info.external_attr=(0o100000 | mode) << 16
+    archive.writestr(info, data)
+
+
+def package_macos(root,version,platform_label='macOS'):
     name=f'FreeAIGateway-v{version}'
-    binary=root/'dist'/name
+    folder=f'{name}-{platform_label}'
+    # Prefer clean extension-free 'FreeAIGateway' so macOS Finder never misreads '.1' as a document suffix
+    binary=root/'dist'/'FreeAIGateway'
+    if not binary.is_file():
+        binary=root/'dist'/name
     _require(binary.is_file(), 'Build macOS binary first')
-    output=root/'dist'/f'{name}-macOS.zip'
+    output=root/'dist'/f'{folder}.zip'
+    launcher=(
+        '#!/bin/bash\n'
+        'cd "$(dirname "$0")" || exit 1\n'
+        'xattr -d com.apple.quarantine "./FreeAIGateway" 2>/dev/null || true\n'
+        'chmod +x "./FreeAIGateway" 2>/dev/null || true\n'
+        'exec "./FreeAIGateway" "$@"\n'
+    ).encode('utf-8')
+    arch_hint='Intel (x86_64) Mac' if 'intel' in platform_label.lower() else ('Apple Silicon (M1/M2/M3/M4) Mac' if 'arm64' in platform_label.lower() else 'macOS')
+    guide=(
+        f'Free AI Gateway v{version} ({arch_hint})\n\n'
+        '启动方式：\n'
+        '1. 双击文件夹里的「点我启动.command」（或右键 -> 打开方式 -> 终端）。\n'
+        '2. 若首次提示“无法验证开发者”，请右键点击「点我启动.command」-> 点「打开」，或在「系统设置 -> 隐私与安全性」点「仍要打开」。\n'
+        '3. 保持终端窗口开启即可在后台提供服务，浏览器会自动弹出管理页面。\n'
+        '4. 若仍被权限拦截，可在终端输入：cd 拖入本文件夹 && chmod +x 点我启动.command FreeAIGateway && ./FreeAIGateway\n'
+    ).encode('utf-8')
     with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
-        for path in [binary]+[root/document for document in DOCUMENTS]:
-            archive.write(path,arcname=path.name)
+        _write_exec_entry(archive, f'{folder}/FreeAIGateway', binary.read_bytes(), mode=0o755)
+        _write_exec_entry(archive, f'{folder}/点我启动.command', launcher, mode=0o755)
+        archive.writestr(f'{folder}/macOS运行说明.txt', guide)
+        for document in DOCUMENTS:
+            archive.write(root/document, arcname=f'{folder}/{document}')
     return output
 
 
@@ -100,13 +138,13 @@ def package_source(root,version):
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--version',required=True)
-    parser.add_argument('--platform',choices=['Windows','macOS'],required=True)
+    parser.add_argument('--platform',choices=['Windows','macOS','macOS-Intel','macOS-arm64'],required=True)
     args=parser.parse_args()
     root=pathlib.Path(__file__).resolve().parents[1]
     if args.platform=='Windows':
         outputs=[package_windows(root,args.version),package_source(root,args.version)]
     else:
-        outputs=[package_macos(root,args.version)]
+        outputs=[package_macos(root,args.version,platform_label=args.platform)]
     checksum=root/'dist'/f'SHA256SUMS-{args.platform}.txt'
     checksum.write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in outputs),encoding='ascii')
     print('Packaged full application folder/source; no personal config, usage or backups included.')

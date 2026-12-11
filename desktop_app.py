@@ -819,7 +819,9 @@ def run_desktop_app(argv=None):
         except OSError as e:
             print(f"[错误] 无法监听 {gateway.LOOPBACK_HOST}:{port}: {e}", file=sys.stderr)
             sys.exit(1)
+        state.register_shutdown_callback(lambda: threading.Thread(target=server.shutdown, daemon=True).start())
         gateway.start_background_retest_worker(state)
+        gateway.start_background_update_check(state)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
@@ -849,8 +851,10 @@ def run_desktop_app(argv=None):
     server_thread = threading.Thread(target=server.serve_forever, name="GatewayHTTPThread", daemon=True)
     server_thread.start()
     gateway.start_background_retest_worker(state)
+    gateway.start_background_update_check(state)
 
     ctrl = DesktopAppController(state, server, port, single_lock)
+    state.register_shutdown_callback(ctrl.shutdown_now)
     tray = Win32TrayIcon(
         wnd_class=single_lock.wnd_class,
         wakeup_msg_name=single_lock.wakeup_msg_name,

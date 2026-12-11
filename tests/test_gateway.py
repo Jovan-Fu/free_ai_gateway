@@ -393,11 +393,12 @@ class SecurityTests(unittest.TestCase):
         self.assertFalse(by_model['openrouter/free']['enabled'])
         self.assertEqual(by_model['openrouter/free']['priority'], 4)
         bundle_map = {m: p for _, m, p, _, _ in g.GOOGLE_FREE_BUNDLE}
+        self.assertEqual(len(bundle_map), 6)
         self.assertEqual(bundle_map['gemini-4-hydrogen'], 1)
         self.assertEqual(bundle_map['gemini-3.8-flash'], 1)
         self.assertEqual(bundle_map['gemini-3.5-flash-lite'], 1)
         self.assertEqual(bundle_map['gemini-3.1-flash-lite'], 1)
-        self.assertEqual(bundle_map['gemini-2.5-flash-lite'], 3)
+        self.assertNotIn('gemini-2.5-flash-lite', bundle_map)
         self.assertIn('cohere', {p['id'] for p in g.PROVIDER_PORTALS})
 
     def test_v140_context_guard_and_temperature_cap(self):
@@ -1157,8 +1158,8 @@ class SecurityTests(unittest.TestCase):
         self.assertTrue(res['ok'], res)
         self.assertEqual(res['imported_keys'], 5)
         self.assertEqual(res['skipped'], 1)
-        # Google (7) + NVIDIA (3) + CF (1) + Groq (1) + OpenRouter (1) = 13 channels
-        self.assertEqual(len(self.state.config['channels']), 13)
+        # Google (6) + NVIDIA (3) + CF (1) + Groq (1) + OpenRouter (1) = 12 channels
+        self.assertEqual(len(self.state.config['channels']), 12)
         # Never echoes raw keys in response payload
         self.assertNotIn(k_google, json.dumps(res))
         # OpenRouter must default to disabled
@@ -1456,6 +1457,657 @@ class SecurityTests(unittest.TestCase):
         self.assertTrue(any('Cohere主号' in n for n in names), names)
         self.assertTrue(any('CF主号' in n for n in names), names)
         self.assertTrue(any('谷歌无逗号' in n for n in names), names)
+
+    def test_v161_macos_ssl_ca_fallback_and_no_sslerror_masking(self):
+        # 1. Non-Windows additively loads BOTH bundled certifi (when available) AND /etc/ssl/cert.pem
+        fake_ctx = mock.Mock()
+        loaded = []
+        fake_ctx.load_verify_locations.side_effect = lambda cafile=None: loaded.append(cafile)
+        fake_certifi = mock.Mock()
+        fake_certifi.where.return_value = '/bundled/certifi/cacert.pem'
+        with mock.patch.dict(g.sys.modules, {'certifi': fake_certifi}), \
+                mock.patch.object(g.ssl, 'create_default_context', return_value=fake_ctx), \
+                mock.patch.object(g.os, 'name', 'posix'), \
+                mock.patch.object(g.os.path, 'isfile', side_effect=lambda p: p in ('/bundled/certifi/cacert.pem', '/etc/ssl/cert.pem')):
+            ctx = g._create_verified_ssl_context()
+        self.assertIs(ctx, fake_ctx)
+        self.assertEqual(loaded, ['/bundled/certifi/cacert.pem', '/etc/ssl/cert.pem'])
+
+        # 2. PinnedHTTPSConnection raises ssl.SSLError immediately without falling through to IPv6 No route to host
+        dual_infos = [
+            (g.socket.AF_INET6, g.socket.SOCK_STREAM, 6, '', ('2606:4700:4700::1111', 443, 0, 0)),
+            (g.socket.AF_INET, g.socket.SOCK_STREAM, 6, '', ('93.184.216.34', 443)),
+        ]
+        # _safe_connect_addresses also prioritizes IPv4 ahead of IPv6
+        with mock.patch.object(g.socket, 'getaddrinfo', return_value=dual_infos):
+            ordered = g._safe_connect_addresses('example.com', 443)
+        self.assertEqual(ordered, ['93.184.216.34', '2606:4700:4700::1111'])
+
+        tried = []
+        fake_ssl_ctx = mock.Mock()
+        fake_ssl_ctx.wrap_socket.side_effect = g.ssl.SSLCertVerificationError(1, 'certificate verify failed')
+        conn = g.PinnedHTTPSConnection('example.com', 443, context=fake_ssl_ctx)
+        def fake_create(addr, timeout, source_address=None):
+            tried.append(addr[0])
+            if ':' in addr[0]:
+                raise OSError(65, 'No route to host')
+            return mock.Mock()
+        with mock.patch.object(g.socket, 'getaddrinfo', return_value=dual_infos), \
+                mock.patch.object(g.socket, 'create_connection', side_effect=fake_create):
+            with self.assertRaises(g.ssl.SSLCertVerificationError):
+                conn.connect()
+        self.assertEqual(tried, ['93.184.216.34'])
+
+    def test_v161_json_aware_bilingual_guard_and_angle_tag_leak(self):
+        # 1. Valid JSON with foreign _chat and Chinese _tag MUST pass untouched (never broken into trailing comma)
+        valid_json = '{\n  "_chat": "Amina! Ninashukuru sana kwa jibu lako. Tafadhali jibu A hadi E.",\n  "_tag": "<有网><已发小组链接>"\n}'
+        res_ok = g.inspect_and_strip_cjk_leak(valid_json)
+        self.assertFalse(res_ok['has_leak'])
+        self.assertEqual(res_ok['clean_fallback'], valid_json)
+
+        # Markdown-fenced JSON with Chinese _tag also passes untouched
+        fenced_json = '```json\n{"_chat": "Olá! Tudo bem com você?", "_tag": "<开场><待确认>"}\n```'
+        res_fenced = g.inspect_and_strip_cjk_leak(fenced_json)
+        self.assertFalse(res_fenced['has_leak'])
+        self.assertEqual(res_fenced['clean_fallback'], fenced_json)
+
+        # 2. Valid JSON where _chat itself leaks Chinese note/tag -> only _chat cleaned, _tag preserved, valid JSON returned
+        leaky_chat_json = json.dumps({
+            '_chat': 'Fico muito feliz! 😊🙏（中文翻译：我很高兴！）\n<有网>',
+            '_tag': '<有网><已发小组链接>',
+        }, ensure_ascii=False)
+        res_fix = g.inspect_and_strip_cjk_leak(leaky_chat_json)
+        self.assertTrue(res_fix['has_leak'])
+        parsed_fb = json.loads(res_fix['clean_fallback'])
+        self.assertEqual(parsed_fb['_chat'], 'Fico muito feliz! 😊🙏')
+        self.assertEqual(parsed_fb['_tag'], '<有网><已发小组链接>')
+
+        # 3. Valid JSON where _chat is pure Chinese for a foreign customer -> blocked (no fallback)
+        pure_cn_json = json.dumps({'_chat': '好的，请问你每天有多少流量？', '_tag': '<问网络>'}, ensure_ascii=False)
+        res_blk = g.inspect_and_strip_cjk_leak(pure_cn_json)
+        self.assertTrue(res_blk['has_leak'])
+        self.assertEqual(res_blk['clean_fallback'], '')
+
+        # 4. Dropped JSON wrapper: plain Portuguese text with trailing/inline <有网><已发小组链接> (real incident)
+        dropped_plain = (
+            'Fico muito feliz por saberes que tens dados e por quereres participar às 19h00! 🥰✨ '
+            'Aqui está o link: https://chat.whatsapp.com/ExampleGroup123 👉\n\n'
+            'Por favor, clique no link e entre no grupo agora. Já conseguiu entrar? 😊🙏\n\n'
+            '<有网>\n<已发小组链接>'
+        )
+        res_drop = g.inspect_and_strip_cjk_leak(dropped_plain)
+        self.assertTrue(res_drop['has_leak'])
+        self.assertNotIn('<有网>', res_drop['clean_fallback'])
+        self.assertNotIn('<已发小组链接>', res_drop['clean_fallback'])
+        self.assertIn('https://chat.whatsapp.com/ExampleGroup123', res_drop['clean_fallback'])
+        self.assertTrue(res_drop['clean_fallback'].endswith('Já conseguiu entrar? 😊🙏'))
+
+        # Inline angle tags + non-CJK angle URL preserved
+        inline_plain = 'Visit <https://example.com/group> now! <有网> ＜已发小组链接＞'
+        res_inline = g.inspect_and_strip_cjk_leak(inline_plain)
+        self.assertTrue(res_inline['has_leak'])
+        self.assertEqual(res_inline['clean_fallback'], 'Visit <https://example.com/group> now!')
+
+        # 5. Short customer reply ("A") with Chinese _tag in prior assistant JSON MUST NOT disable CJK leak guard
+        short_pt_msgs = [
+            {'role': 'assistant', 'content': json.dumps({'_chat': 'Qual opção? A ou B?', '_tag': '<问时间>'}, ensure_ascii=False)},
+            {'role': 'user', 'content': 'A'},
+        ]
+        self.assertFalse(g.conversation_allows_cjk(short_pt_msgs))
+        short_cn_msgs = [
+            {'role': 'assistant', 'content': json.dumps({'_chat': '请问选 A 还是 B？', '_tag': '<问时间>'}, ensure_ascii=False)},
+            {'role': 'user', 'content': 'A'},
+        ]
+        self.assertTrue(g.conversation_allows_cjk(short_cn_msgs))
+
+        # 6. End-to-end HTTP test: ch1 drops JSON wrapper with <有网><已发小组链接> -> ch2 returns valid JSON with _tag preserved
+        ch1 = dict(channel(), id='ch_drop_tag', name='Lite Dropper', priority=1)
+        ch2 = dict(channel(), id='ch_valid_json', name='Clean JSON', priority=2)
+        self.state.config['channels'] = [ch1, ch2]
+        self.state.reset_cooldowns()
+        good_json_str = json.dumps({
+            '_chat': 'Fico muito feliz! Aqui está o link: https://chat.whatsapp.com/ExampleGroup123',
+            '_tag': '<有网><已发小组链接>',
+        }, ensure_ascii=False)
+
+        class JsonResp:
+            def __init__(self, content):
+                self._b = json.dumps({'choices': [{'message': {'role': 'assistant', 'content': content}}]}, ensure_ascii=False).encode('utf-8')
+            def read(self, n=-1):
+                return self._b
+            def close(self):
+                pass
+
+        captured_payloads = []
+        def fake_upstream(ch, payload, timeout, proxy):
+            captured_payloads.append(payload)
+            if ch['id'] == 'ch_drop_tag':
+                return 200, {'content-type': 'application/json'}, JsonResp(dropped_plain), 0
+            return 200, {'content-type': 'application/json'}, JsonResp(good_json_str), 0
+
+        server = g.ThreadingHTTPServer(('127.0.0.1', 0), g.make_handler_class(self.state))
+        with running(server):
+            with mock.patch.object(g, 'open_upstream_request', side_effect=fake_upstream):
+                code, body = self.request(
+                    server,
+                    '/v1/chat/completions',
+                    json.dumps({
+                        'model': 'auto',
+                        'messages': [
+                            {'role': 'system', 'content': '请返回 {"_chat": "...", "_tag": "..."}'},
+                            {'role': 'user', 'content': 'Tenho dados móveis e quero entrar às 19h'},
+                        ],
+                    }),
+                    {'Authorization': 'Bearer gateway-test-only'},
+                )
+        self.assertEqual(code, 200)
+        returned_content = json.loads(body)['choices'][0]['message']['content']
+        parsed_ret = json.loads(returned_content)
+        self.assertEqual(parsed_ret['_tag'], '<有网><已发小组链接>')
+        self.assertNotIn('<有网>', parsed_ret['_chat'])
+        # Prompt guard explicitly preserves JSON _chat/_tag format
+        sys_sent = captured_payloads[0]['messages'][0]['content']
+        self.assertIn('_chat', sys_sent)
+        self.assertIn('_tag', sys_sent)
+        self.assertIn('strict valid JSON', sys_sent)
+
+    def test_v162_cohere_offline_recognition_and_reject_local_gateway_keys(self):
+        self.state.config['channels'] = []
+        bare_cohere = 'A9bC8dE7fG' + '6hI5jK4lM3' + 'nO2pQ1rS0t' + 'U9vW8xY7zA'
+        pure_hex_40 = '0123456789abcdef0123456789abcdef01234567'
+        local_fgw = 'fgw-' + 'LocalGatewayKeyShouldBeBlocked123'
+        local_adm = 'adm-' + 'LocalAdminTokenShouldBeBlocked123'
+        with mock.patch.object(g, 'build_opener', side_effect=AssertionError('must stay 100% offline')), \
+                mock.patch.object(g.socket, 'getaddrinfo', return_value=addresses('8.8.8.8')):
+            res_co = g.auto_import_keys_batch(self.state, bare_cohere)
+            self.assertTrue(res_co['ok'], res_co)
+            self.assertEqual(res_co['imported_keys'], 1)
+            self.assertTrue(any('cohere' in c['base_url'] and c['api_key'] == bare_cohere for c in self.state.config['channels']))
+
+            res_hex = g.auto_import_keys_batch(self.state, pure_hex_40)
+            self.assertFalse(res_hex['ok'])
+
+            res_fgw = g.auto_import_keys_batch(self.state, f'{local_fgw}\n{local_adm}')
+            self.assertFalse(res_fgw['ok'])
+            self.assertTrue(all('本机网关密钥' in r['message'] for r in res_fgw['results']))
+            ok_u, err_u = self.state.upsert_channel({'name': 'Bad', 'base_url': 'https://api.example.test/v1', 'model': 'm1', 'api_key': local_fgw})
+            self.assertFalse(ok_u)
+            self.assertIn('本机网关密钥', err_u)
+            ok_g, err_g = self.state.batch_import_google_bundle(local_fgw)
+            self.assertFalse(ok_g)
+            self.assertIn('本机网关密钥', err_g)
+            ok_n, err_n = self.state.batch_import_nvidia_bundle(local_adm)
+            self.assertFalse(ok_n)
+            self.assertIn('本机网关密钥', err_n)
+
+    def test_v162_google_trailing_assistant_turn_key_cascade_proxy_dns_and_retest_cap(self):
+        msgs_end_asst = [
+            {'role': 'system', 'content': 'Flow'},
+            {'role': 'user', 'content': 'Hi'},
+            {'role': 'assistant', 'content': 'Hello!'},
+        ]
+        cleaned_g, _ = g.clean_openai_payload(
+            {'model': 'auto', 'messages': msgs_end_asst},
+            'gemini-3.5-flash-lite',
+            0,
+            channel_base_url='https://generativelanguage.googleapis.com/v1beta/openai',
+        )
+        self.assertEqual(cleaned_g['messages'][-1]['role'], 'user')
+        cleaned_nv, _ = g.clean_openai_payload(
+            {'model': 'auto', 'messages': msgs_end_asst},
+            'nvidia/nemotron-3-ultra-550b-a55b',
+            0,
+            channel_base_url='https://integrate.api.nvidia.com/v1',
+        )
+        self.assertEqual(cleaned_nv['messages'][-1]['role'], 'assistant')
+
+        bad_key = 'AIza' + 'SyBadAccountKey00001'
+        good_key = 'AIza' + 'SyGoodAccountKey0002'
+        g1 = dict(channel(), id='ch_g1', name='Google[bad] - m1', base_url='https://generativelanguage.googleapis.com/v1beta/openai', model='gemini-3.5-flash-lite', api_key=bad_key, priority=1)
+        g2 = dict(channel(), id='ch_g2', name='Google[bad] - m2', base_url='https://generativelanguage.googleapis.com/v1beta/openai', model='gemini-4-hydrogen', api_key=bad_key, priority=1)
+        g3 = dict(channel(), id='ch_g3', name='Google[ok] - m1', base_url='https://generativelanguage.googleapis.com/v1beta/openai', model='gemini-3.5-flash-lite', api_key=good_key, priority=1)
+        self.state.config['channels'] = [g1, g2, g3]
+        self.state.record_failure('ch_g1', g1['name'], g1['model'], 403, 'The Gemini API free tier is not available for this project.', 650)
+        st1 = self.state._ensure_stat('ch_g1')
+        st2 = self.state._ensure_stat('ch_g2')
+        st3 = self.state._ensure_stat('ch_g3')
+        self.assertTrue(st1['key_invalid'])
+        self.assertTrue(st2['key_invalid'])
+        self.assertGreater(st2['cooldown_until'], time.time())
+        self.assertFalse(st2['retest_needed'])
+        self.assertFalse(st3['key_invalid'])
+        self.assertEqual(st3['cooldown_until'], 0.0)
+
+        nv = dict(channel(), id='ch_net', name='NetFlaky', base_url='https://integrate.api.nvidia.com/v1', model='m', api_key='nvapi-test-net-001', priority=2)
+        self.state.config['channels'] = [nv]
+        st_n = self.state._ensure_stat('ch_net')
+        st_n['cooldown_until'] = time.time() - 5
+        st_n['retest_needed'] = True
+        with mock.patch.object(g, 'test_single_channel', return_value={'ok': False, 'status': 429, 'latency_ms': 0, 'local_limit': True, 'message': '今日限额'}):
+            g.run_due_cooldown_retests(self.state)
+        self.assertEqual(st_n['fail_count'], 0)
+
+        st_n['cooldown_until'] = time.time() - 5
+        st_n['retest_needed'] = True
+        st_n['retest_last_at'] = 0.0
+        with mock.patch.object(g, 'test_single_channel', return_value={'ok': False, 'status': 0, 'latency_ms': 50, 'message': 'Remote end closed'}):
+            g.run_due_cooldown_retests(self.state)
+        self.assertTrue(st_n['retest_needed'])
+        st_n['cooldown_until'] = time.time() - 5
+        st_n['retest_last_at'] = 0.0
+        with mock.patch.object(g, 'test_single_channel', return_value={'ok': False, 'status': 0, 'latency_ms': 50, 'message': 'Remote end closed'}):
+            g.run_due_cooldown_retests(self.state)
+        self.assertFalse(st_n['retest_needed'])
+
+        seen_hosts = []
+        def fake_tunnel(conn):
+            seen_hosts.append(conn._tunnel_host)
+        with mock.patch.object(g.socket, 'create_connection'), \
+                mock.patch.object(g.http.client.HTTPConnection, '_tunnel', fake_tunnel):
+            c = g.PinnedHTTPSConnection('127.0.0.1', 7890, proxy_remote_dns=True)
+            c._context = mock.Mock()
+            c.set_tunnel('generativelanguage.googleapis.com', 443)
+            c.connect()
+            self.assertEqual(seen_hosts, ['generativelanguage.googleapis.com'])
+            self.assertEqual(c._context.wrap_socket.call_args.kwargs['server_hostname'], 'generativelanguage.googleapis.com')
+            c.close()
+
+            bad_c = g.PinnedHTTPSConnection('127.0.0.1', 7890, proxy_remote_dns=True)
+            bad_c._context = mock.Mock()
+            bad_c.set_tunnel('metadata.google.internal', 443)
+            with self.assertRaises(OSError):
+                bad_c.connect()
+
+    def test_v162_google_peak_congestion_and_random_shedding(self):
+        g_ch = dict(channel(), id='ch_g_p1', name='Google P1', base_url='https://generativelanguage.googleapis.com/v1beta/openai', model='gemini-3.5-flash-lite', api_key='AIzaSyPeakTest01', priority=1)
+        nv_ch = dict(channel(), id='ch_nv_p2', name='NVIDIA P2', base_url='https://integrate.api.nvidia.com/v1', model='nvidia/nemotron-3-ultra-550b-a55b', api_key='nvapi-PeakTest02', priority=2)
+        self.state.config['channels'] = [g_ch, nv_ch]
+        self.state.config['google_peak_shed_enabled'] = True
+        self.state.config['google_peak_shed_mode'] = 'auto'
+        self.state.config['google_peak_shed_ratio'] = 50
+
+        with mock.patch.object(g.random, 'random', return_value=0.1):
+            cands, meta = self.state.pick_candidate_channels('auto')
+        self.assertEqual(cands[0]['id'], 'ch_g_p1')
+        self.assertFalse(meta.get('peak_shed'))
+
+        for _ in range(4):
+            self.state.record_failure('ch_g_p1', g_ch['name'], g_ch['model'], 429, 'RESOURCE_EXHAUSTED', 300)
+        self.state.reset_cooldowns('ch_g_p1')
+        snap = self.state.get_google_congestion_snapshot()
+        self.assertTrue(snap['is_peak'])
+        self.assertGreaterEqual(snap['congestion_rate'], 0.35)
+        self.assertEqual(len(snap['hourly']), 24)
+
+        with mock.patch.object(g.random, 'random', return_value=0.2):
+            cands_shed, meta_shed = self.state.pick_candidate_channels('auto')
+        self.assertTrue(meta_shed.get('peak_shed'))
+        self.assertEqual([c['id'] for c in cands_shed], ['ch_nv_p2', 'ch_g_p1'])
+
+        with mock.patch.object(g.random, 'random', return_value=0.8):
+            cands_stay, meta_stay = self.state.pick_candidate_channels('auto')
+        self.assertFalse(meta_stay.get('peak_shed'))
+        self.assertEqual([c['id'] for c in cands_stay], ['ch_g_p1', 'ch_nv_p2'])
+
+    def test_v162_auto_updater_security_sha256_and_zip_guards(self):
+        self.assertEqual(g.parse_semver('v1.6.3'), (1, 6, 3))
+        self.assertTrue(g.is_newer_version('1.6.3', '1.6.2'))
+        self.assertFalse(g.is_newer_version('1.6.2', '1.6.2'))
+        self.assertFalse(g.is_newer_version('1.5.9', '1.6.2'))
+
+        self.assertEqual(g.detect_update_target('1.6.3', sys_platform='win32', machine='AMD64', is_frozen=True), ('FreeAIGateway-v1.6.3-Windows.zip', 'windows_frozen'))
+        self.assertEqual(g.detect_update_target('1.6.3', sys_platform='darwin', machine='x86_64', is_frozen=True), ('FreeAIGateway-v1.6.3-macOS-Intel.zip', 'macos_frozen'))
+        self.assertEqual(g.detect_update_target('1.6.3', sys_platform='darwin', machine='arm64', is_frozen=True), ('FreeAIGateway-v1.6.3-macOS-arm64.zip', 'macos_frozen'))
+        self.assertEqual(g.detect_update_target('1.6.3', sys_platform='win32', machine='AMD64', is_frozen=False), ('FreeAIGateway-v1.6.3-Source.zip', 'source'))
+
+        self.assertTrue(g._is_allowed_update_url('https://github.com/Jovan-Fu/free_ai_gateway/releases/download/v1.6.3/FreeAIGateway-v1.6.3-Windows.zip'))
+        self.assertTrue(g._is_allowed_update_url('https://objects.githubusercontent.com/some/path'))
+        self.assertFalse(g._is_allowed_update_url('http://github.com/Jovan-Fu/free_ai_gateway/releases'))
+        self.assertFalse(g._is_allowed_update_url('https://evil.example.com/FreeAIGateway.zip'))
+
+        good_hash = 'a' * 64
+        self.assertEqual(g.parse_sha256sums_for_asset(f'{good_hash}  FreeAIGateway-v1.6.3-Windows.zip\n', 'FreeAIGateway-v1.6.3-Windows.zip'), good_hash)
+        self.assertEqual(g.parse_sha256sums_for_asset(f'{good_hash}  other.zip\n', 'FreeAIGateway-v1.6.3-Windows.zip'), '')
+
+        with tempfile.TemporaryDirectory() as td:
+            bad_slip = pathlib.Path(td) / 'slip.zip'
+            with g.zipfile.ZipFile(bad_slip, 'w') as zf:
+                zf.writestr('../escape.txt', 'evil')
+            with self.assertRaises(ValueError):
+                g._safe_extract_update_zip(str(bad_slip), str(pathlib.Path(td) / 'out1'))
+
+            bad_priv = pathlib.Path(td) / 'priv.zip'
+            with g.zipfile.ZipFile(bad_priv, 'w') as zf:
+                zf.writestr('FreeAIGateway-v1.6.3-Source/config.json', '{"admin_token":"evil"}')
+            with self.assertRaises(ValueError):
+                g._safe_extract_update_zip(str(bad_priv), str(pathlib.Path(td) / 'out2'))
+
+            clean_zip = pathlib.Path(td) / 'clean.zip'
+            with g.zipfile.ZipFile(clean_zip, 'w') as zf:
+                zf.writestr('FreeAIGateway-v1.6.3-Source/gateway.py', '# updated v1.6.3')
+                zf.writestr('FreeAIGateway-v1.6.3-Source/admin_ui.html', '<html>v1.6.3</html>')
+                zf.writestr('FreeAIGateway-v1.6.3-Source/_internal/certifi/cacert.pem', 'public-mozilla-ca')
+            extracted = g._safe_extract_update_zip(str(clean_zip), str(pathlib.Path(td) / 'out3'))
+            target_dir = pathlib.Path(td) / 'live'
+            target_dir.mkdir()
+            (target_dir / 'config.json').write_text('{"keep":"my-secret"}', encoding='utf-8')
+            (target_dir / 'gateway.py').write_text('# old', encoding='utf-8')
+            copied = g._apply_source_update_in_place(extracted, str(target_dir))
+            self.assertEqual(copied, 2)
+            self.assertEqual((target_dir / 'gateway.py').read_text(encoding='utf-8'), '# updated v1.6.3')
+            self.assertEqual((target_dir / 'config.json').read_text(encoding='utf-8'), '{"keep":"my-secret"}')
+
+        with self.state._update_lock:
+            self.state.update_state.update({
+                'status': 'available',
+                'has_update': True,
+                'latest_version': '9.9.9',
+                'asset_name': 'FreeAIGateway-v9.9.9-Source.zip',
+                'asset_url': 'https://github.com/Jovan-Fu/free_ai_gateway/releases/download/v9.9.9/FreeAIGateway-v9.9.9-Source.zip',
+                'sha_url': 'https://github.com/Jovan-Fu/free_ai_gateway/releases/download/v9.9.9/SHA256SUMS.txt',
+                'mode': 'source',
+            })
+
+        class FakeResp:
+            def __init__(self, data: bytes):
+                self._buf = io.BytesIO(data)
+                self.headers = {'Content-Length': str(len(data))}
+            def read(self, n=-1):
+                return self._buf.read(n)
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        class FakeUpdOpener:
+            def open(self, req, timeout=None):
+                if 'SHA256SUMS' in req.full_url:
+                    return FakeResp((('0' * 64) + '  FreeAIGateway-v9.9.9-Source.zip\n').encode('utf-8'))
+                return FakeResp(b'tampered-zip-payload')
+
+        with mock.patch.object(g, '_build_update_opener', return_value=(FakeUpdOpener(), '', False)), \
+                mock.patch.object(g, 'validate_upstream_url', return_value=(True, 'https://github.com/x')):
+            res_bad = g.download_verify_and_apply_update(self.state)
+        self.assertFalse(res_bad['ok'])
+        self.assertIn('SHA-256 校验失败', res_bad['message'])
+
+    def test_v162_live_model_diff_scanner_and_sync(self):
+        gk = 'AIza' + 'SyScanDiffUnitTest01'
+        c_live = dict(channel(), id='ch_g_live', name='Google[主] - Gemini 3.5 Flash Lite', base_url='https://generativelanguage.googleapis.com/v1beta/openai', model='gemini-3.5-flash-lite', api_key=gk, priority=1)
+        c_dead = dict(channel(), id='ch_g_dead', name='Google[主] - Gemini 2.5 Flash Lite', base_url='https://generativelanguage.googleapis.com/v1beta/openai', model='gemini-2.5-flash-lite', api_key=gk, priority=3)
+        self.state.config['channels'] = [c_live, c_dead]
+
+        fake_online = {
+            'ok': True,
+            'models': [
+                'gemini-3.5-flash-lite',
+                'gemini-3.7-flash',
+                'gemini-4-helium',
+                'gemini-3.1-pro',
+                'text-embedding-004',
+                'qwen-3-72b',
+            ],
+            'message': 'ok',
+        }
+        with mock.patch.object(g, 'fetch_upstream_models', return_value=fake_online):
+            report = g.scan_pool_models(self.state, verify_live=False)
+        self.assertTrue(report['ok'], report)
+        self.assertEqual(report['retired_count'], 1)
+        self.assertEqual(report['accounts'][0]['retired'][0]['model'], 'gemini-2.5-flash-lite')
+        new_ids = [m['model'] for m in report['accounts'][0]['new_models']]
+        self.assertIn('gemini-3.7-flash', new_ids)
+        self.assertIn('gemini-4-helium', new_ids)
+        self.assertNotIn('text-embedding-004', new_ids)
+        self.assertNotIn('gemini-3.1-pro', new_ids)
+        self.assertNotIn('qwen-3-72b', new_ids)
+
+        add_item = next(m for m in report['accounts'][0]['new_models'] if m['model'] == 'gemini-3.7-flash')
+        ok_sync, msg_sync = g.apply_model_sync(self.state, {
+            'disable_ids': ['ch_g_dead'],
+            'add_models': [{
+                'source_channel_id': add_item['source_channel_id'],
+                'model': add_item['model'],
+                'name': add_item['suggested_name'],
+                'priority': add_item['priority'],
+                'daily_limit': add_item['daily_limit'],
+                'rpm_limit': add_item['rpm_limit'],
+            }],
+        })
+        self.assertTrue(ok_sync, msg_sync)
+        by_m = {c['model']: c for c in self.state.config['channels']}
+        self.assertFalse(by_m['gemini-2.5-flash-lite']['enabled'])
+        self.assertIn('gemini-3.7-flash', by_m)
+        self.assertEqual(by_m['gemini-3.7-flash']['api_key'], gk)
+
+    def test_v162_model_scanner_live_probe_filters_zombies_paid_and_aliases(self):
+        gk = 'AIza' + 'SyLiveProbeScanner001'
+        nk = 'nvapi-' + 'LiveProbeScanner0002'
+        ck = 'cfut_' + 'LiveProbeScanner0003'
+        coh = 'CohereLiveProbeKey1234567890AbCdEfGhIjKl'
+        self.state.config['channels'] = [
+            channel('ch_g_ok', name='Google[1] 3.1 Lite', base_url='https://generativelanguage.googleapis.com/v1beta/openai', model='gemini-3.1-flash-lite', api_key=gk, priority=1),
+            channel('ch_g_zombie', name='Google[1] 2.5 Lite', base_url='https://generativelanguage.googleapis.com/v1beta/openai', model='gemini-2.5-flash-lite', api_key=gk, priority=1),
+            channel('ch_nv_ok', name='NVIDIA Ultra', base_url='https://integrate.api.nvidia.com/v1', model='nvidia/nemotron-3-ultra-550b-a55b', api_key=nk, priority=2),
+            channel('ch_cf_ok', name='CF Llama', base_url='https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1', model='@cf/meta/llama-3.3-70b-instruct-fp8-fast', api_key=ck, priority=3),
+            channel('ch_coh_ok', name='Cohere A+', base_url='https://api.cohere.ai/compatibility/v1', model='command-a-plus-05-2026', api_key=coh, priority=2),
+        ]
+
+        online_by_id = {
+            'ch_g_ok': [
+                'gemini-3.1-flash-lite', 'gemini-3.1-flash-lite-preview',
+                'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-4-argon',
+                'gemini-decision-1', 'gemini-flash-latest', 'gemini-flash-lite-latest',
+                'gemini-3.7-flash', 'gemini-3.5-flash', 'gemini-4-helium',
+            ],
+            'ch_nv_ok': [
+                'nvidia/nemotron-3-ultra-550b-a55b', 'bigcode/starcoder2-15b',
+                'fastino/gliner2-pii', 'nvidia/ai-synthetic-video-detector',
+                'nvidia/ising-calibration-1.5-31b', 'perplexity-ai/pplx-decider-v1.3',
+                'thinkingmachines/inkling-2-mini', 'nvidia/nemotron-3.5-bolt-e4b',
+            ],
+            'ch_cf_ok': [
+                '@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/meta/llama-guard-3-8b',
+                '@cf/mistral/mistral-7b-instruct-v0.2-lora', '@cf/daily-co/phonellm-mini-alpha-2',
+                '@cf/cloudflare/clairic', '@cf/openai/gpt-oss-120b',
+            ],
+            'ch_coh_ok': [
+                'command-a-plus-05-2026', 'command-r7b-arabic-02-2025',
+                'command-a-vision-07-2025', 'command-r-08-2024', 'command-a-03-2025',
+            ],
+        }
+
+        def fake_fetch(_state, body):
+            return {'ok': True, 'models': online_by_id[body['id']], 'message': 'ok'}
+
+        class FakeJsonResp:
+            def __init__(self, obj):
+                self._raw = json.dumps(obj).encode('utf-8')
+            def read(self, n=-1):
+                return self._raw
+            def close(self):
+                pass
+
+        def fake_open(ch, payload, timeout, default_proxy):
+            m = payload['model']
+            if m in ('gemini-2.5-flash-lite', 'command-r-08-2024'):
+                return 404, {}, 'This model is no longer available to new users.', 0
+            if m == 'gemini-4-helium':
+                return 429, {}, 'You exceeded your current quota, limit: 0, check your plan and billing details.', 0
+            if m == 'gemini-3.5-flash':
+                return 503, {}, 'This model is currently experiencing high demand.', 0
+            if m == 'thinkingmachines/inkling-2-mini':
+                return 200, {'content-type': 'application/json'}, FakeJsonResp({'choices': [{'message': {'content': '', 'reasoning_content': 'thinking...'}}]}), 0
+            if m == '@cf/cloudflare/clairic':
+                return 200, {'content-type': 'application/json'}, FakeJsonResp({'success': False, 'errors': [{'message': 'bad'}]}), 0
+            return 200, {'content-type': 'application/json'}, FakeJsonResp({'choices': [{'message': {'content': 'OK'}}]}), 0
+
+        with mock.patch.object(g, 'fetch_upstream_models', side_effect=fake_fetch), \
+                mock.patch.object(g, 'open_upstream_request', side_effect=fake_open):
+            report = g.scan_pool_models(self.state, verify_live=True)
+
+        self.assertTrue(report['ok'], report)
+        by_plat = {a['platform_name']: a for a in report['accounts']}
+
+        # Google: zombie 2.5-flash-lite caught as retired even though /models still listed it!
+        g_acc = by_plat['Google AI Studio']
+        self.assertEqual([r['model'] for r in g_acc['retired']], ['gemini-2.5-flash-lite'])
+        self.assertEqual([m['model'] for m in g_acc['new_models']], ['gemini-3.7-flash', 'gemini-3.5-flash'])
+        self.assertEqual(g_acc['new_models'][0]['probe_verdict'], 'ok')
+        self.assertEqual(g_acc['new_models'][1]['probe_verdict'], 'congested')
+        self.assertIn('已自动过滤', g_acc['filtered_summary'])
+
+        # NVIDIA: non-chat tools & reasoning-only filtered; nemotron bolt kept
+        nv_acc = by_plat['NVIDIA NIM']
+        self.assertEqual([m['model'] for m in nv_acc['new_models']], ['nvidia/nemotron-3.5-bolt-e4b'])
+
+        # Cloudflare: guard/lora/phonellm & broken clairic filtered; gpt-oss-120b kept
+        cf_acc = by_plat['Cloudflare Workers AI']
+        self.assertEqual([m['model'] for m in cf_acc['new_models']], ['@cf/openai/gpt-oss-120b'])
+
+        # Cohere: arabic/vision & 404 deprecated command-r filtered; command-a-03-2025 kept
+        coh_acc = by_plat['Cohere (加拿大)']
+        self.assertEqual([m['model'] for m in coh_acc['new_models']], ['command-a-03-2025'])
+        self.assertIn('共享月限1000', coh_acc['new_models'][0]['hint'])
+
+    def test_v162_model_scanner_rule_and_ai_advisor(self):
+        # 1. Verify MoE size extraction ignores a4b/a55b active tags while catching total size & e4b/r7b
+        self.assertEqual(g._extract_model_size_b('gemma-4-26b-a4b-it'), 26.0)
+        self.assertEqual(g._extract_model_size_b('nvidia/nemotron-3-ultra-550b-a55b'), 550.0)
+        self.assertEqual(g._extract_model_size_b('nvidia/nemotron-3.5-bolt-e4b'), 4.0)
+        self.assertEqual(g._extract_model_size_b('command-r7b-12-2024'), 7.0)
+
+        gk = 'AIza' + 'SyAdvisorRuleSecret001'
+        nk = 'nvapi-' + 'AdvisorRuleSecret002'
+        ck = 'cfut_' + 'AdvisorRuleSecret003'
+        coh = 'CohereAdvisorSecretKey1234567890AbCdEfGh'
+        self.state.config['channels'] = [
+            channel('ch_g_lite', name='Google 3.5 Lite', base_url='https://generativelanguage.googleapis.com/v1beta/openai', model='gemini-3.5-flash-lite', api_key=gk, priority=1),
+            channel('ch_nv_ultra', name='NVIDIA Ultra', base_url='https://integrate.api.nvidia.com/v1', model='nvidia/nemotron-3-ultra-550b-a55b', api_key=nk, priority=2),
+            channel('ch_cf_70b', name='CF Llama 70B', base_url='https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1', model='@cf/meta/llama-3.3-70b-instruct-fp8-fast', api_key=ck, priority=3),
+            channel('ch_coh_plus', name='Cohere A+', base_url='https://api.cohere.ai/compatibility/v1', model='command-a-plus-05-2026', api_key=coh, priority=2),
+        ]
+
+        online_by_id = {
+            'ch_g_lite': ['gemini-3.5-flash-lite', 'gemma-4-26b-a4b-it', 'gemini-3.7-flash', 'gemini-5-quartz'],
+            'ch_nv_ultra': ['nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-bolt-e4b', 'poolside/laguna-xs-2.1'],
+            'ch_cf_70b': ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/ibm-granite/granite-4.0-h-micro'],
+            'ch_coh_plus': ['command-a-plus-05-2026', 'command-a-03-2025', 'command-r-08-2024'],
+        }
+
+        class FakeJsonResp:
+            def __init__(self, obj):
+                self._raw = json.dumps(obj, ensure_ascii=False).encode('utf-8')
+            def read(self, n=-1):
+                return self._raw
+            def close(self):
+                pass
+
+        ai_payloads_seen = []
+
+        def fake_open(ch, payload, timeout, default_proxy):
+            msgs = payload.get('messages') or []
+            if len(msgs) >= 2 and msgs[0].get('role') == 'system' and '选型顾问' in msgs[0].get('content', ''):
+                ai_payloads_seen.append(payload)
+                user_data = json.loads(msgs[1]['content'])
+                decisions = []
+                for acc in user_data['accounts']:
+                    for c in acc['candidates']:
+                        if c['model'] == 'gemini-5-quartz':
+                            decisions.append({'k': c['k'], 'v': 'recommended', 'r': '新一代旗舰独立免费额度，强力推荐加入'})
+                        elif c['model'] == 'nvidia/nemotron-3.5-bolt-e4b':
+                            decisions.append({'k': c['k'], 'v': 'skip', 'r': '4B小模型扛不住长提示词，不建议混入主力'})
+                reply_txt = '<think>analyzing</think>\n```json\n' + json.dumps({'items': decisions}, ensure_ascii=False) + '\n```'
+                return 200, {'content-type': 'application/json'}, FakeJsonResp({'choices': [{'message': {'content': reply_txt}}]}), 0
+            if payload['model'] == 'gemini-3.7-flash':
+                return 503, {}, 'high demand', 0
+            return 200, {'content-type': 'application/json'}, FakeJsonResp({'choices': [{'message': {'content': 'OK'}}]}), 0
+
+        with mock.patch.object(g, 'fetch_upstream_models', side_effect=lambda _s, b: {'ok': True, 'models': online_by_id[b['id']], 'message': 'ok'}), \
+                mock.patch.object(g, 'open_upstream_request', side_effect=fake_open):
+            rep_rule = g.scan_pool_models(self.state, verify_live=True, ai_advise=False)
+            rep_ai = g.scan_pool_models(self.state, verify_live=True, ai_advise=True)
+
+        # Verify Layer 1 rules directly
+        by_plat_r = {a['platform_name']: {m['model']: m for m in a['new_models']} for a in rep_rule['accounts']}
+        self.assertEqual(by_plat_r['Google AI Studio']['gemma-4-26b-a4b-it']['advice_level'], 'recommended')
+        self.assertEqual(by_plat_r['Google AI Studio']['gemini-3.7-flash']['advice_level'], 'recommended')
+        self.assertEqual(by_plat_r['Cloudflare Workers AI']['@cf/meta/llama-4-scout-17b-16e-instruct']['advice_level'], 'optional')
+        self.assertEqual(by_plat_r['Cloudflare Workers AI']['@cf/ibm-granite/granite-4.0-h-micro']['advice_level'], 'skip')
+        self.assertEqual(by_plat_r['NVIDIA NIM']['nvidia/nemotron-3.5-bolt-e4b']['advice_level'], 'skip')
+        self.assertEqual(by_plat_r['NVIDIA NIM']['poolside/laguna-xs-2.1']['advice_level'], 'skip')
+        self.assertEqual(by_plat_r['Cohere (加拿大)']['command-a-03-2025']['advice_level'], 'skip')
+        self.assertEqual(by_plat_r['Cohere (加拿大)']['command-r-08-2024']['advice_level'], 'skip')
+
+        # Verify Layer 2 AI advisor ran once, leaked ZERO secrets, and merged AI verdict cleanly
+        self.assertTrue(rep_ai['ai_advisor_used'])
+        self.assertEqual(len(ai_payloads_seen), 1)
+        sent_text = json.dumps(ai_payloads_seen[0], ensure_ascii=False)
+        for sec in (gk, nk, ck, coh):
+            self.assertNotIn(sec, sent_text)
+        by_plat_ai = {a['platform_name']: {m['model']: m for m in a['new_models']} for a in rep_ai['accounts']}
+        self.assertEqual(by_plat_ai['Google AI Studio']['gemini-5-quartz']['advice_source'], 'ai')
+        self.assertEqual(by_plat_ai['Google AI Studio']['gemini-5-quartz']['advice_level'], 'recommended')
+        self.assertIn('新一代旗舰', by_plat_ai['Google AI Studio']['gemini-5-quartz']['advice_reason'])
+        self.assertEqual(by_plat_ai['NVIDIA NIM']['nvidia/nemotron-3.5-bolt-e4b']['advice_source'], 'ai')
+        self.assertEqual(by_plat_ai['NVIDIA NIM']['nvidia/nemotron-3.5-bolt-e4b']['advice_level'], 'skip')
+
+    def test_v162_batch_delete_channels_atomic_and_http(self):
+        gk1 = 'AIza' + 'SyBatchDelKeyOne0001'
+        gk2 = 'AIza' + 'SyBatchDelKeyTwo0002'
+        c1 = channel('ch_bd_1', name='Google[1] A', base_url='https://generativelanguage.googleapis.com/v1beta/openai', api_key=gk1, model='gemini-3.5-flash-lite')
+        c2 = channel('ch_bd_2', name='Google[1] B', base_url='https://generativelanguage.googleapis.com/v1beta/openai', api_key=gk1, model='gemini-3.1-flash-lite')
+        c3 = channel('ch_bd_3', name='Google[2] A', base_url='https://generativelanguage.googleapis.com/v1beta/openai', api_key=gk2, model='gemini-3.5-flash-lite')
+        c4 = channel('ch_bd_4', name='Other Host Same Key', base_url='https://api.example.com/v1', api_key=gk1, model='m1')
+        self.state.config['channels'] = [c1, c2, c3, c4]
+        self.state._ensure_stat('ch_bd_1')['fail_count'] = 2
+        self.state._ensure_stat('ch_bd_2')['fail_count'] = 3
+        self.state._unreadable_disk_secrets[('ch_key', 'ch_bd_1')] = 'enc:v1:stub'
+        self.state._sync_dpapi_warning_flags()
+
+        snap = self.state.get_public_config_snapshot()
+        by_id = {c['id']: c for c in snap['channels']}
+        self.assertTrue(by_id['ch_bd_1']['key_group'])
+        self.assertEqual(by_id['ch_bd_1']['key_group'], by_id['ch_bd_2']['key_group'])
+        self.assertNotEqual(by_id['ch_bd_1']['key_group'], by_id['ch_bd_3']['key_group'])
+        self.assertNotEqual(by_id['ch_bd_1']['key_group'], by_id['ch_bd_4']['key_group'])
+        self.assertNotIn(gk1, json.dumps(snap))
+
+        # Validation edge cases
+        self.assertFalse(self.state.batch_delete_channels([])[0])
+        self.assertFalse(self.state.batch_delete_channels(['non_existent'])[0])
+        self.assertFalse(self.state.batch_delete_channels([f'ch_{i}' for i in range(201)])[0])
+
+        # Atomic rollback on save failure
+        with mock.patch.object(self.state, '_save_config_atomic', side_effect=OSError('disk full')):
+            ok_fail, _ = self.state.batch_delete_channels(['ch_bd_1', 'ch_bd_2'])
+        self.assertFalse(ok_fail)
+        self.assertEqual(len(self.state.config['channels']), 4)
+        self.assertIn('ch_bd_1', self.state.channel_stats)
+        self.assertIn(('ch_key', 'ch_bd_1'), self.state._unreadable_disk_secrets)
+
+        # End-to-end HTTP batch delete
+        server = g.ThreadingHTTPServer(('127.0.0.1', 0), g.make_handler_class(self.state))
+        adm_hdr = {'X-Admin-Token': 'admin-test-only', 'Content-Type': 'application/json'}
+        with running(server):
+            st_bad, _ = self.request(server, '/api/admin/channels/batch-delete', body=json.dumps({'ids': 'ch_bd_1'}), headers=adm_hdr)
+            self.assertEqual(st_bad, 400)
+
+            st_ok, raw = self.request(
+                server,
+                '/api/admin/channels/batch-delete',
+                body=json.dumps({'ids': ['ch_bd_1', 'ch_bd_2', 'ch_bd_1', 'missing_id']}),
+                headers=adm_hdr,
+            )
+            self.assertEqual(st_ok, 200)
+            payload = json.loads(raw.decode('utf-8'))
+            self.assertTrue(payload['ok'])
+            self.assertIn('2', payload['message'])
+
+        remaining = [c['id'] for c in self.state.config['channels']]
+        self.assertEqual(remaining, ['ch_bd_3', 'ch_bd_4'])
+        self.assertNotIn('ch_bd_1', self.state.channel_stats)
+        self.assertNotIn('ch_bd_2', self.state.channel_stats)
+        self.assertNotIn(('ch_key', 'ch_bd_1'), self.state._unreadable_disk_secrets)
 
 
 if __name__ == '__main__':

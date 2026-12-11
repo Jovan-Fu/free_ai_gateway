@@ -36,15 +36,18 @@
       line-height: 1.5;
     }
     header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
       background: linear-gradient(135deg, #1e3a8a, #2563eb);
       color: #fff;
-      padding: 15px 24px;
+      padding: 13px 22px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
       gap: 12px;
-      box-shadow: 0 2px 8px rgba(30, 58, 138, 0.2);
+      box-shadow: 0 2px 10px rgba(30, 58, 138, 0.22);
     }
     .brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .brand-logo {
@@ -360,12 +363,289 @@
       color: #991b1b;
       margin-top: 8px;
     }
+    .batch-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 8px 12px;
+      margin-bottom: 10px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      font-size: 12.5px;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .batch-bar.has-selection {
+      background: #eff6ff;
+      border-color: #bfdbfe;
+    }
+    .batch-bar-left, .batch-bar-right {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    tr.row-selected td {
+      background: #eff6ff;
+    }
+    th.col-check, td.col-check {
+      width: 34px;
+      text-align: center;
+      padding-left: 6px;
+      padding-right: 6px;
+    }
+    input.ch-row-cb, #selectAllChannelsCb {
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+      accent-color: var(--primary);
+      vertical-align: middle;
+    }
     .sub-panel {
       background: #f8fafc;
       border: 1px solid var(--border);
       border-radius: 9px;
       padding: 14px 16px;
       margin-bottom: 14px;
+    }
+    .app-shell {
+      display: flex;
+      align-items: stretch;
+      min-height: calc(100vh - 58px);
+      width: 100%;
+    }
+    .app-shell.hidden { display: none; }
+    .sidebar {
+      position: sticky;
+      top: 58px;
+      height: calc(100vh - 58px);
+      width: 218px;
+      flex-shrink: 0;
+      background: #ffffff;
+      border-right: 1px solid var(--border);
+      box-shadow: 2px 0 12px rgba(15, 23, 42, .04);
+      display: flex;
+      flex-direction: column;
+      padding: 14px 10px 16px;
+      gap: 6px;
+      transition: width .18s ease, padding .18s ease;
+      z-index: 30;
+      overflow-y: auto;
+    }
+    .sidebar.collapsed {
+      width: 72px;
+      padding: 14px 10px 16px;
+      align-items: center;
+    }
+    .sidebar-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 6px 10px;
+      margin-bottom: 4px;
+      border-bottom: 1px solid #f1f5f9;
+      width: 100%;
+    }
+    .sidebar.collapsed .sidebar-top {
+      justify-content: center;
+      padding: 2px 0 10px;
+    }
+    .sidebar-caption {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: .04em;
+      color: #94a3b8;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .sidebar.collapsed .sidebar-caption { display: none; }
+    .sidebar-toggle-btn {
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+      color: #334155;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all .15s ease;
+      flex-shrink: 0;
+    }
+    .sidebar-toggle-btn:hover { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 100%;
+    }
+    .tab-btn {
+      position: relative;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #334155;
+      font-weight: 600;
+      font-size: 13.5px;
+      cursor: pointer;
+      transition: all .15s ease;
+      text-align: left;
+    }
+    .tab-btn:hover {
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+    .tab-btn.active {
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: #ffffff;
+      border-color: #1d4ed8;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, .26);
+    }
+    .nav-icon-wrap {
+      position: relative;
+      width: 24px;
+      height: 24px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .nav-icon {
+      width: 21px;
+      height: 21px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .nav-dot {
+      position: absolute;
+      top: -2px;
+      right: -3px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      border: 1.5px solid #ffffff;
+      background: #16a34a;
+    }
+    .nav-dot.warn { background: #f59e0b; }
+    .nav-dot.err { background: #dc2626; }
+    .nav-dot.hidden { display: none; }
+    .tab-btn.active .nav-dot { border-color: #1d4ed8; }
+    .nav-label {
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tab-badge {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #e2e8f0;
+      color: #334155;
+      flex-shrink: 0;
+    }
+    .tab-btn.active .tab-badge { background: rgba(255,255,255,.22); color: #ffffff; }
+    .tab-badge.err { background: #fee2e2; color: #b91c1c; }
+    .tab-btn.active .tab-badge.err { background: #ef4444; color: #ffffff; }
+    .sidebar.collapsed .tab-btn {
+      width: 48px;
+      height: 48px;
+      padding: 0;
+      justify-content: center;
+      border-radius: 14px;
+      margin: 0 auto;
+    }
+    .sidebar.collapsed .nav-label,
+    .sidebar.collapsed .tab-badge { display: none; }
+    .sidebar-foot {
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px solid #f1f5f9;
+      font-size: 11px;
+      color: #94a3b8;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .sidebar.collapsed .sidebar-foot { display: none; }
+    .app-content {
+      flex: 1;
+      min-width: 0;
+      width: 100%;
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 18px 22px 44px;
+    }
+    .tab-panel.hidden { display: none; }
+    @media (max-width: 780px) {
+      .sidebar { width: 68px; padding: 12px 8px; align-items: center; }
+      .sidebar .sidebar-caption, .sidebar .nav-label, .sidebar .tab-badge, .sidebar .sidebar-foot { display: none; }
+      .sidebar .sidebar-top { justify-content: center; padding: 2px 0 8px; }
+      .sidebar .tab-btn { width: 46px; height: 46px; padding: 0; justify-content: center; border-radius: 13px; margin: 0 auto; }
+      .app-content { padding: 14px 12px 36px; }
+    }
+    .stat-box.clickable { cursor: pointer; transition: border-color .15s ease, transform .12s ease; }
+    .stat-box.clickable:hover { border-color: #93c5fd; transform: translateY(-1px); }
+    .scan-account-card {
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+      background: #f8fafc;
+    }
+    .scan-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 7px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      margin-top: 6px;
+      font-size: 12.5px;
+      flex-wrap: wrap;
+    }
+    .scan-row.rec {
+      background: #f0fdf4;
+      border-color: #86efac;
+    }
+    .scan-row.skip {
+      background: #f8fafc;
+      border-color: #e2e8f0;
+      opacity: 0.85;
+    }
+    .scan-reason {
+      font-size: 11.5px;
+      color: #475569;
+      margin-top: 2px;
+      line-height: 1.4;
+    }
+    .scan-skip-details {
+      margin-top: 8px;
+    }
+    .scan-skip-details summary {
+      cursor: pointer;
+      font-size: 12px;
+      color: #64748b;
+      user-select: none;
+      padding: 3px 0;
+    }
+    .scan-skip-details summary:hover { color: #334155; }
     }
   </style>
 </head>
@@ -387,9 +667,10 @@
         <path d="M36 10 L17 35 H31 L27 54 L47 29 H33 Z" fill="#ffffff" />
       </svg>
       <h1>Free AI Gateway</h1>
-      <span class="badge-header" id="verBadge">v1.6.1 · 仅本机 127.0.0.1</span>
+      <span class="badge-header" id="verBadge">v1.6.2 · 仅本机 127.0.0.1</span>
     </div>
     <div class="btn-group">
+      <button id="checkUpdateBtn" class="btn-sm">🔄 检查更新</button>
       <button id="openBackupModalBtn" class="btn-sm">导入 / 导出配置</button>
       <button id="refreshBtn" class="btn-sm">刷新状态</button>
       <button id="resetAllCdBtn" class="btn-sm">重置全部冷却</button>
@@ -411,8 +692,71 @@
     <p id="authErr" class="muted" style="color: var(--danger); margin-top: 10px;"></p>
   </div>
 
-  <!-- 主控制台 -->
-  <main id="appView" class="container hidden">
+  <!-- 主控制台（VPN 风格可折叠左侧导航 + 右侧大视野内容区） -->
+  <main id="appView" class="app-shell hidden">
+    <aside class="sidebar" id="mainSidebar" aria-label="侧边导航栏">
+      <div class="sidebar-top">
+        <span class="sidebar-caption">功能导航</span>
+        <button type="button" id="toggleSidebarBtn" class="sidebar-toggle-btn" title="收起侧边栏（仅留图标）" aria-label="展开或收起侧边栏">
+          <svg id="sidebarToggleIcon" class="nav-icon" style="width:17px;height:17px;" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline><polyline points="20 18 14 12 20 6"></polyline></svg>
+        </button>
+      </div>
+      <nav class="nav-list" id="mainTabNav" aria-label="功能分页">
+        <button type="button" class="tab-btn active" data-tab="overview" title="概览与接入">
+          <span class="nav-icon-wrap">
+            <svg class="nav-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg>
+            <span class="nav-dot" id="navDotOverview"></span>
+          </span>
+          <span class="nav-label">概览与接入</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="channels" title="渠道池与模型">
+          <span class="nav-icon-wrap">
+            <svg class="nav-icon" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"></circle><circle cx="5" cy="12" r="2.5"></circle><circle cx="19" cy="12" r="2.5"></circle><circle cx="12" cy="19" r="2.5"></circle><path d="M10.2 6.8L6.8 10.2M13.8 6.8l3.4 3.4M6.8 13.8l3.4 3.4M17.2 13.8l-3.4 3.4"></path></svg>
+            <span class="nav-dot warn" id="navDotChannels"></span>
+          </span>
+          <span class="nav-label">渠道池与模型</span>
+          <span class="tab-badge" id="tabBadgeChannels">0/0</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="settings" title="调度与保护设置">
+          <span class="nav-icon-wrap">
+            <svg class="nav-icon" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"></path><polyline points="13 8 10 13 13 13 11 17"></polyline></svg>
+          </span>
+          <span class="nav-label">调度与保护设置</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="logs" title="运行日志与排障">
+          <span class="nav-icon-wrap">
+            <svg class="nav-icon" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><polyline points="14 3 14 8 19 8"></polyline><line x1="9" y1="13" x2="15" y2="13"></line><line x1="9" y1="17" x2="13" y2="17"></line></svg>
+            <span class="nav-dot err hidden" id="navDotLogs"></span>
+          </span>
+          <span class="nav-label">运行日志与排障</span>
+          <span class="tab-badge hidden" id="tabBadgeLogs">0</span>
+        </button>
+      </nav>
+      <div class="sidebar-foot">可点上方箭头收起为图标栏</div>
+    </aside>
+
+    <div class="app-content">
+    <!-- 自动更新提醒横幅（仅发现新版本或更新进行中时展示） -->
+    <section id="updateBanner" class="card hidden" style="border:1px solid #93c5fd; background:linear-gradient(135deg,#eff6ff 0%,#f0fdf4 100%);">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+        <div style="flex:1; min-width:240px;">
+          <div style="font-weight:700; font-size:14.5px; color:#1e3a8a;" id="updateBannerTitle">发现新版本</div>
+          <div class="muted" id="updateBannerMsg" style="margin-top:3px; color:#334155;"></div>
+          <pre id="updateBannerNotes" class="hidden" style="margin:8px 0 0; padding:8px 10px; background:rgba(255,255,255,.78); border:1px solid #dbeafe; border-radius:6px; font-size:12px; white-space:pre-wrap; max-height:130px; overflow:auto; color:#1e293b;"></pre>
+          <div id="updateProgressWrap" class="hidden" style="margin-top:8px;">
+            <div class="quota-bar-bg" style="height:8px;"><div id="updateProgressFill" class="quota-bar-fill" style="width:0%;"></div></div>
+          </div>
+        </div>
+        <div class="btn-group" style="align-items:center;">
+          <button id="applyUpdateBtn" class="btn-primary btn-sm">⚡ 一键校验更新并重启</button>
+          <a id="updateReleaseLink" class="link-btn" href="https://github.com/Jovan-Fu/free_ai_gateway/releases" target="_blank" rel="noopener noreferrer">查看发布页</a>
+          <button id="dismissUpdateBannerBtn" class="btn-sm">稍后再说</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 分页 1：概览与接入 -->
+    <div id="tab-overview" class="tab-panel">
     <!-- 1. 快速接入与总览 -->
     <section class="card">
       <div class="card-header">
@@ -453,8 +797,8 @@
           <div class="stat-label">今日池子已用 / 预设总日额</div>
           <div class="stat-val" style="color: var(--primary);" id="mPoolQuota">0 / 0</div>
         </div>
-        <div class="stat-box">
-          <div class="stat-label">就绪可用渠道</div>
+        <div class="stat-box clickable" id="statJumpChannels" title="点击切换到「渠道池与模型」页">
+          <div class="stat-label">就绪可用渠道 ↗</div>
           <div class="stat-val" style="color: var(--success);" id="mReady">0 / 0</div>
         </div>
         <div class="stat-box">
@@ -465,8 +809,8 @@
           <div class="stat-label">成功回复</div>
           <div class="stat-val" style="color: var(--success);" id="mSuccess">0</div>
         </div>
-        <div class="stat-box">
-          <div class="stat-label">全部失败</div>
+        <div class="stat-box clickable" id="statJumpLogs" title="点击切换到「运行日志与排障」页">
+          <div class="stat-label">全部失败 ↗</div>
           <div class="stat-val" style="color: var(--danger);" id="mFailed">0</div>
         </div>
       </div>
@@ -489,43 +833,70 @@
           </div>
         </div>
       </div>
-    </section>
 
-    <!-- 2. 免费 AI 申请与查额度一键传送门 -->
-    <section class="card">
-      <div class="card-header">
-        <div>
-          <h2 class="card-title">2. 免费 AI 注册申请 Key &amp; 智能批量导入</h2>
-          <div class="muted">精选欧美/加拿大及本机开源合规平台；可直接把任意平台的 Key 粘进智能识别框（支持多行/Excel 两列本地粘贴），自动归类入池。</div>
+      <!-- Google 24 小时高峰拥堵监测（可展开/收起） -->
+      <div style="margin-top:10px; border-top:1px dashed var(--border); padding-top:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div class="muted" id="googlePeakSummary">Google 高峰拥堵探测：加载中...</div>
+          <button id="toggleGooglePeakBtn" class="btn-sm">展开 24 小时拥堵图</button>
         </div>
-        <div class="btn-group">
-          <button id="openAutoImportBtn" class="btn-primary btn-sm">✨ 粘贴 Key 智能识别 / 批量导入</button>
-          <button id="openGoogleBundleBtn" class="btn-success btn-sm">⚡ 一键导入 Google 7 模型 (P1 1,080次/天)</button>
-          <button id="openNvidiaBundleBtn" class="btn-success btn-sm">⚡ 一键导入 NVIDIA 精选 3 模型 (P2 极速接力)</button>
-          <button id="togglePortalsBtn" class="btn-sm">收起传送门</button>
+        <div id="googlePeakPanel" class="hidden">
+          <div class="trend-bars" id="googlePeakBars"></div>
+          <div style="display:flex; justify-content:space-between; margin-top:4px;" class="muted">
+            <span>00:00</span>
+            <span>按本机时间 00~23 点统计 Google 429/503/超时拥堵率（蓝=畅通 · 黄=轻微波动 · 红=高峰堵车）</span>
+            <span>23:00</span>
+          </div>
         </div>
       </div>
-      <div id="portalGrid" class="portal-grid"></div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; margin-top:12px; border-top:1px solid var(--border); padding-top:10px;">
+        <button id="quickGoAutoImportBtn" class="btn-primary btn-sm">✨ 粘贴 Key 智能识别导入</button>
+        <button id="quickGoScanModelsBtn" class="btn-sm">🔍 扫描模型下架/新增</button>
+        <button id="quickGoChannelsBtn" class="btn-sm">🧩 前往渠道池管理 →</button>
+      </div>
     </section>
+    </div>
 
+    <!-- 分页 2：渠道池与模型 -->
+    <div id="tab-channels" class="tab-panel hidden">
     <!-- 3. 免费渠道池与实时额度 -->
     <section class="card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">3. 免费 AI 渠道池与实时额度监控</h2>
-          <div class="muted">P1 优先轮询、P2/P3 自动补位；进度条实时追踪今日已用次数、每分钟频率（RPM）、Token 消耗与上游真实剩余额度。</div>
+          <h2 class="card-title">免费 AI 渠道池与实时额度监控</h2>
+          <div class="muted">P1 优先轮询、P2/P3 自动补位；支持随时在线扫描各平台下架/新增免费模型（无需升级软件）。</div>
         </div>
-        <button id="addChannelBtn" class="btn-primary">+ 添加免费渠道</button>
+        <div class="btn-group">
+          <button id="openAutoImportBtn" class="btn-primary btn-sm">✨ 粘贴 Key 智能识别 / 批量导入</button>
+          <button id="openGoogleBundleBtn" class="btn-success btn-sm">⚡ Google 6 模型</button>
+          <button id="openNvidiaBundleBtn" class="btn-success btn-sm">⚡ NVIDIA 3 模型</button>
+          <button id="openModelScanBtn" class="btn-sm">🔍 扫描模型下架/新增</button>
+          <button id="addChannelBtn" class="btn-sm">+ 手动添加</button>
+        </div>
       </div>
 
       <div class="tip-box">
         实时额度说明：本机持久化统计今日每渠道精确调用次数与 Token（重启不丢失、次日自动归零）；若上游返回 <code>x-ratelimit-remaining</code> 响应头（如 Groq / OpenRouter 等）会同步显示真实剩余额度；Google AI Studio 未开放查额度 API，点其名称下方 <b>官方实时表</b> 可一键直达核对。
       </div>
 
+      <div id="channelBatchBar" class="batch-bar">
+        <div class="batch-bar-left">
+          <span id="batchSelectSummary" class="muted">勾选左侧复选框可批量删除（支持 Shift 连选）</span>
+          <button id="selectSameKeyChannelsBtn" class="btn-sm" title="先勾选任意 1 条渠道，再点此按钮可一次性全选同平台共享同一把 Key 的全部模型">🎯 选中同 Key 全部</button>
+          <button id="selectInvalidChannelsBtn" class="btn-sm" title="一键勾选所有报 401/403/404 或 Key 失效的渠道">🔴 选中失效 Key</button>
+          <button id="selectEmptyKeyChannelsBtn" class="btn-sm" title="一键勾选未填写 Key 或未填 Account ID 的待配置渠道">选中未填 Key</button>
+          <button id="clearSelectedChannelsBtn" class="btn-sm hidden">取消选择</button>
+        </div>
+        <div class="batch-bar-right">
+          <button id="batchDeleteChannelsBtn" class="btn-sm btn-danger" disabled>🗑️ 批量删除已选 (0)</button>
+        </div>
+      </div>
+
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
+              <th class="col-check"><input type="checkbox" id="selectAllChannelsCb" title="全选 / 取消全选" /></th>
               <th>优先级</th>
               <th>渠道名称 / 模型</th>
               <th>Key 状态</th>
@@ -539,6 +910,23 @@
       </div>
     </section>
 
+    <!-- 2. 免费 AI 申请与查额度一键传送门（默认可展开/收起，保持渠道池清爽） -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">免费 AI 注册申请 Key 传送门（欧美 / 加拿大 / 本机开源）</h2>
+          <div class="muted">还没有 Key 或想扩容多账号？点开下方直达各平台免费注册页与实时额度页。</div>
+        </div>
+        <div class="btn-group">
+          <button id="togglePortalsBtn" class="btn-sm">展开传送门</button>
+        </div>
+      </div>
+      <div id="portalGrid" class="portal-grid hidden"></div>
+    </section>
+    </div>
+
+    <!-- 分页 3：调度与保护设置 -->
+    <div id="tab-settings" class="tab-panel hidden">
     <!-- 4. 长对话上下文、防重聊与网络设置 -->
     <section class="card">
       <div class="card-header">
@@ -594,9 +982,34 @@
           <input type="number" id="sLogRetentionDays" min="0" max="365" />
           <span class="muted">默认保留 7 天（最多 5,000 条），启动或满额时自动清理更早记录，避免占用磁盘</span>
         </div>
+        <div class="field">
+          <label for="sPeakShedMode">Google 高峰拥堵分流模式</label>
+          <select id="sPeakShedMode">
+            <option value="auto">自动感知高峰（推荐：仅近10分钟拥堵率 ≥35% 时分流）</option>
+            <option value="always">始终按比例分流（持续分摊到健康 P2，互为兜底）</option>
+          </select>
+          <span class="muted">开启后按下方比例随机将部分请求分给健康 P2（NVIDIA/Cohere），两边不通秒切对方</span>
+        </div>
+        <div class="field">
+          <label for="sPeakShedRatio">Google 高峰分流比例（%，0~80，推荐 50）</label>
+          <input type="number" id="sPeakShedRatio" min="0" max="80" step="5" />
+          <span class="muted">例如填 50 表示高峰期约一半走 P2 备用、一半继续走 Google，均自动兜底</span>
+        </div>
       </div>
 
       <div style="display:flex; flex-direction:column; gap:8px; margin-top:14px;">
+        <label class="checkbox-row">
+          <input type="checkbox" id="sPeakShedEnabled" />
+          <span>开启 Google 高峰拥堵智能随机分流（自动探测谷歌堵车时段，将部分请求分流给健康 P2 降低 429 与排队等待，推荐开启）</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="sProxyRemoteDns" />
+          <span>代理端解析域名（Clash / v2rayN 规则模式或 Fake-IP 报错 <code>Remote end closed</code> 时勾选；隧道直接发送域名并保持完整 TLS 证书校验）</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="sAutoCheckUpdate" />
+          <span>启动后后台静默检查 GitHub 官方新版本（仅在顶部横幅温和提示，绝不未经确认强行重启打断回消息）</span>
+        </label>
         <label class="checkbox-row">
           <input type="checkbox" id="sContextGuard" />
           <span>开启防重聊与严守流程强化（发往上游前自动在系统指令尾部追加中性防失忆自检锚点，避免重聊旧话题和跳步，推荐开启）</span>
@@ -611,7 +1024,7 @@
         </label>
         <label class="checkbox-row">
           <input type="checkbox" id="sPreventBilingual" />
-          <span>全球多语种防中外文混发保护（自动识别客户语言：中文/日文正常放行，其他任意语种若混入中文翻译或旁白则自动切渠道重试或清洗，推荐开启）</span>
+          <span>全球多语种防中外文混发保护（JSON 感知：自动放行 <code>_tag</code> 等内部中文标签字段；若外语正文混入中文翻译或漏出 <code>&lt;中文标签&gt;</code> 则自动切渠道重试或清洗，推荐开启）</span>
         </label>
         <label class="checkbox-row">
           <input type="checkbox" id="sEnableLocalLog" />
@@ -638,12 +1051,15 @@
         </div>
       </div>
     </section>
+    </div>
 
+    <!-- 分页 4：运行日志与排障 -->
+    <div id="tab-logs" class="tab-panel hidden">
     <!-- 5. 实时日志与本地持久化复盘记录 -->
     <section class="card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">5. 实时调度与本地运行记录（支持筛选复盘与一键清理）</h2>
+          <h2 class="card-title">实时调度与本地运行记录（支持筛选复盘与一键清理）</h2>
           <div class="muted" id="logFileMeta">仅记录渠道切换、思考/混发拦截、状态码、耗时与 Token 数，绝不记录聊天正文或明文 Key。</div>
         </div>
         <div class="btn-group" style="align-items:center;">
@@ -660,9 +1076,47 @@
           <button id="clearLogsBtn" class="btn-sm btn-danger">🗑️ 清理日志</button>
         </div>
       </div>
-      <div class="log-list" id="logList"></div>
+      <div class="log-list" id="logList" style="max-height: 540px;"></div>
     </section>
+    </div>
+    </div>
   </main>
+
+  <!-- 实时扫描模型下架 / 新增并一键同步弹窗 -->
+  <div id="modelScanModal" class="modal-backdrop">
+    <div class="modal" style="max-width: 720px;">
+      <div class="card-header">
+        <h3 class="card-title">🔍 实时扫描模型下架 / 新增（无需更新软件）</h3>
+        <button id="closeModelScanBtn" class="btn-sm">关闭</button>
+      </div>
+      <div class="tip-box">
+        直接拉取各平台官方 <code>/models</code>、<b>并发实测验真</b>并自动调用你池内主力 AI（结合额度是否共享与模型强弱）帮你智能分级：<b>⭐ 推荐加入与 🔴 已下架项会自动为你勾好</b>，不懂参数也能直接点「一键应用选中变动」一步到位（绝不外发任何 Key 或隐私）。
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <div class="muted" id="modelScanSummary">准备扫描...</div>
+        <div class="btn-group">
+          <label class="checkbox-row" style="font-size:12.5px;">
+            <input type="checkbox" id="modelScanVerifyLive" checked />
+            <span>并发实测验真</span>
+          </label>
+          <label class="checkbox-row" style="font-size:12.5px;">
+            <input type="checkbox" id="modelScanAiAdvise" checked />
+            <span>🤖 池内 AI 自动把关推荐</span>
+          </label>
+          <label class="checkbox-row" style="font-size:12.5px;">
+            <input type="checkbox" id="modelScanDeleteRetired" />
+            <span>下架项直接删除（不勾仅停用）</span>
+          </label>
+          <button id="rerunModelScanBtn" class="btn-sm">🔄 重新扫描</button>
+        </div>
+      </div>
+      <div id="modelScanBody" style="max-height: 400px; overflow: auto;"></div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+        <button id="cancelModelScanBtn">取消</button>
+        <button id="applyModelScanBtn" class="btn-primary">✅ 应用选中变动</button>
+      </div>
+    </div>
+  </div>
 
   <!-- 新增/编辑渠道弹窗 -->
   <div id="channelModal" class="modal-backdrop">
@@ -772,21 +1226,20 @@
     </div>
   </div>
 
-  <!-- 一键导入 Google 7 模型弹窗 -->
+  <!-- 一键导入 Google 6 模型弹窗 -->
   <div id="googleBundleModal" class="modal-backdrop">
     <div class="modal" style="max-width: 540px;">
       <div class="card-header">
-        <h3 class="card-title">⚡ 一键导入 Google AI Studio 免费 7 模型</h3>
+        <h3 class="card-title">⚡ 一键导入 Google AI Studio 免费 6 模型</h3>
         <button id="closeGoogleModalBtn" class="btn-sm">关闭</button>
       </div>
       <div class="tip-box">
-        粘贴 <b>1 个</b> Google AI Studio 免费 API Key，自动为你建好 7 条独立模型渠道并优先顶在 P1：<br />
+        粘贴 <b>1 个</b> Google AI Studio 免费 API Key，自动为你建好 <b>6 条实测在线 P1 模型渠道</b>（已剔除下线报 404 的 2.5 Flash Lite）：<br />
         • <b>P1 稳速高额度主力（同级轮询 · 共 1,080 次/天）</b>：<code>gemini-4-hydrogen</code>、<code>gemini-3.8-flash</code>、<code>gemini-3.6-flash</code>、<code>gemini-3-flash-preview</code>（各 20次/天）+ <b><code>gemini-3.5-flash-lite</code>（500次/天）</b> + <b><code>gemini-3.1-flash-lite</code>（500次/天）</b><br />
-        • <b>P3 兜底</b>：<code>gemini-2.5-flash-lite</code>（20次/天）<br />
         谷歌稳定快速主力优先承接全部聊天，严格排在 P2 的 NVIDIA / Cohere 之前！
       </div>
       <div class="portal-links" style="margin-bottom: 12px;">
-        <a class="link-btn primary" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">🔑 去申请 Google 免费 Key</a>
+        <a class="link-btn primary" href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">🔑 去申请 Google 免费 Key</a>
         <a class="link-btn" href="https://aistudio.google.com/rate-limit" target="_blank" rel="noopener noreferrer">📊 核对我的官方实时额度</a>
       </div>
       <div class="form-grid" style="margin-bottom: 10px;">
@@ -805,7 +1258,7 @@
       </div>
       <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
         <button id="cancelGoogleModalBtn">取消</button>
-        <button id="confirmGoogleBundleBtn" class="btn-success">立即一键导入 7 模型</button>
+        <button id="confirmGoogleBundleBtn" class="btn-success">立即一键导入 6 模型</button>
       </div>
     </div>
   </div>
@@ -854,18 +1307,18 @@
         <button id="closeAutoImportBtn" class="btn-sm">关闭</button>
       </div>
       <div class="tip-box">
-        直接把 1 把或多把 API Key 粘贴到下方（<b>默认 100% 本机前缀/备注离线识别，绝不读取公网表格，也不向外发探测请求</b>），自动识别 <b>Google / NVIDIA / Cohere / Cloudflare / Groq / OpenRouter</b> 并去重入池：<br />
-        • 单把/多行纯 Key：每行一把（如 <code>AIza...</code>、<code>AQ....</code>、<code>nvapi-...</code>、<code>gsk_...</code>、<code>sk-or-...</code>）<br />
-        • Excel/CSV 或手动两列粘贴（<b>中英文逗号、顿号、冒号、空格或 Tab 均可，无需切换输入法</b>）：<code>备注，Key</code>（Cohere 无固定前缀，备注含 <code>cohere</code> 即可 100% 离线识别，如 <code>Cohere1，xxxxxxxx...</code>）<br />
-        • Cloudflare 账号推荐三列：<code>备注，32位AccountID，Token</code>（或把 32 位 AccountID 写在备注里）
+        直接把 1 把或多把 API Key 粘贴到下方（<b>默认 100% 本机前缀/特征离线识别，绝不读取公网表格，也不向外发探测请求</b>），自动识别 <b>Google / NVIDIA / Cohere / Cloudflare / Groq / OpenRouter</b> 并去重入池：<br />
+        • 单把/多行纯 Key：直接粘贴即可（支持 <code>AIza...</code>、<code>AQ....</code>、<code>nvapi-...</code>、<b>Cohere 40 位纯字母数字无前缀 Key 直接离线识别</b>、<code>gsk_...</code>、<code>sk-or-...</code>）<br />
+        • Excel/CSV 或手动两列粘贴（<b>中英文逗号、顿号、冒号、空格或 Tab 均可，无需切换输入法</b>）：<code>备注，Key</code><br />
+        • Cloudflare 账号推荐三列：<code>备注，32位AccountID，Token</code>（自动拦截误贴的本机 <code>fgw-</code> / <code>adm-</code> 密钥）
       </div>
       <div class="field" style="margin-bottom: 10px;">
         <label for="autoImportText">粘贴单个 Key 或多行列表（支持中英文标点/空格分隔及 Excel 两列/三列直接粘贴）</label>
-        <textarea id="autoImportText" rows="7" spellcheck="false" autocomplete="off" autocapitalize="off" style="width:100%; font-family: Consolas, monospace; font-size: 12.5px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 7px; resize: vertical;" placeholder="示例（中英文逗号/冒号/空格都支持，无需切输入法）：&#10;主号1，AIzaSy...&#10;英伟达1：nvapi-...&#10;Cohere1，xxxxxxxx...&#10;CF1，0123456789abcdef0123456789abcdef，cfut_..."></textarea>
+        <textarea id="autoImportText" rows="7" spellcheck="false" autocomplete="off" autocapitalize="off" style="width:100%; font-family: Consolas, monospace; font-size: 12.5px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 7px; resize: vertical;" placeholder="示例（中英文逗号/冒号/空格都支持，无需切输入法）：&#10;主号1，AIzaSy...&#10;英伟达1：nvapi-...&#10;直接贴 Cohere 40位Key（无需写前缀）&#10;CF1，0123456789abcdef0123456789abcdef，cfut_..."></textarea>
       </div>
       <label class="checkbox-row" style="margin-bottom: 8px;">
         <input type="checkbox" id="autoImportExpandCheck" checked />
-        <span>识别到 Google / NVIDIA 时自动展开为推荐多模型组合（Google 7 模型 P1 优先 · NVIDIA 精选 3 模型 P2 接力）</span>
+        <span>识别到 Google / NVIDIA 时自动展开为推荐多模型组合（Google 6 模型 P1 优先 · NVIDIA 精选 3 模型 P2 接力）</span>
       </label>
       <label class="checkbox-row" style="margin-bottom: 10px;">
         <input type="checkbox" id="autoImportProbeCheck" />
@@ -961,6 +1414,8 @@
       let fetchedModelsCache = [];
       let pendingImportBundle = null;
       let pollTimer = null;
+      const selectedChannelIds = new Set();
+      let lastClickedChannelId = "";
 
       const $ = (id) => document.getElementById(id);
 
@@ -1199,9 +1654,29 @@
         const readyCount = st.channels.filter((c) => {
           const isLocal = /^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(c.base_url || "");
           const hasAcc = !(c.base_url || "").includes("YOUR_ACCOUNT_ID");
-          return c.enabled && hasAcc && (c.has_api_key || isLocal) && c.status.cooldown_left === 0;
+          const q = c.quota || {};
+          const dailyFull = (q.daily_limit || 0) > 0 && (q.today_requests || 0) >= q.daily_limit;
+          return c.enabled && hasAcc && (c.has_api_key || isLocal) && c.status.cooldown_left === 0 && !c.status.key_invalid && !dailyFull;
         }).length;
         $("mReady").textContent = readyCount + " / " + st.channels.length;
+        $("tabBadgeChannels").textContent = readyCount + "/" + st.channels.length;
+        const dotOv = $("navDotOverview");
+        const dotCh = $("navDotChannels");
+        dotOv.className = "nav-dot" + (readyCount > 0 ? "" : " warn");
+        dotCh.className = "nav-dot" + (readyCount > 0 ? "" : " warn");
+        const chTabBtn = document.querySelector('#mainTabNav .tab-btn[data-tab="channels"]');
+        if (chTabBtn) chTabBtn.title = "渠道池与模型（就绪 " + readyCount + "/" + st.channels.length + "）";
+        const recentErrs = (st.logs || []).filter((x) => x.level === "error").length;
+        const logBadge = $("tabBadgeLogs");
+        const dotLog = $("navDotLogs");
+        if (recentErrs > 0) {
+          logBadge.textContent = String(recentErrs);
+          logBadge.className = "tab-badge err";
+          dotLog.className = "nav-dot err";
+        } else {
+          logBadge.className = "tab-badge hidden";
+          dotLog.className = "nav-dot err hidden";
+        }
 
         const dpWarn = $("dpapiWarnBox");
         if (st.dpapi_decrypt_warnings > 0) {
@@ -1229,11 +1704,18 @@
         }
 
         renderDailyHistory(st.daily_history || []);
+        renderGoogleCongestion(st.google_congestion || null);
+        renderUpdateBanner(st.update || null);
 
         if (!settingsDirty) {
           $("sMaxHist").value = st.max_history_messages;
           $("sMaxTemp").value = (st.max_temperature !== undefined && st.max_temperature !== null) ? st.max_temperature : 0.5;
           $("sRoutingMode").value = st.routing_mode === "balanced" ? "balanced" : "priority";
+          $("sPeakShedEnabled").checked = (st.google_peak_shed_enabled !== undefined) ? !!st.google_peak_shed_enabled : true;
+          $("sPeakShedMode").value = st.google_peak_shed_mode === "always" ? "always" : "auto";
+          $("sPeakShedRatio").value = (st.google_peak_shed_ratio !== undefined && st.google_peak_shed_ratio !== null) ? st.google_peak_shed_ratio : 50;
+          $("sProxyRemoteDns").checked = !!st.proxy_remote_dns;
+          $("sAutoCheckUpdate").checked = (st.auto_check_update !== undefined) ? !!st.auto_check_update : true;
           $("sContextGuard").checked = (st.enable_context_guard !== undefined) ? !!st.enable_context_guard : true;
           $("sStripReasoning").checked = (st.strip_reasoning_effort !== undefined) ? !!st.strip_reasoning_effort : true;
           $("sDisableThinking").checked = (st.disable_thinking !== undefined) ? !!st.disable_thinking : true;
@@ -1265,18 +1747,63 @@
         renderLogs(st.logs || []);
       }
 
+      function getChannelKeyGroupToken(ch) {
+        if (!ch || !ch.has_api_key) return "";
+        if (ch.key_group) return String(ch.key_group);
+        let host = "";
+        try { host = new URL(ch.base_url || "").hostname.toLowerCase(); } catch (_) {}
+        return ch.api_key_masked ? (host + "|" + ch.api_key_masked) : "";
+      }
+
+      function syncChannelBatchBar(channels) {
+        const list = Array.isArray(channels) ? channels : [];
+        const total = list.length;
+        const validIds = new Set(list.map((c) => c.id));
+        for (const sid of Array.from(selectedChannelIds)) {
+          if (!validIds.has(sid)) selectedChannelIds.delete(sid);
+        }
+        const count = selectedChannelIds.size;
+        const bar = $("channelBatchBar");
+        const summary = $("batchSelectSummary");
+        const delBtn = $("batchDeleteChannelsBtn");
+        const clrBtn = $("clearSelectedChannelsBtn");
+        const allCb = $("selectAllChannelsCb");
+
+        if (bar) bar.classList.toggle("has-selection", count > 0);
+        if (summary) {
+          summary.textContent = count > 0
+            ? ("已选中 " + count + " / " + total + " 条渠道")
+            : "勾选左侧复选框可批量删除（支持 Shift 连选）";
+          summary.className = count > 0 ? "" : "muted";
+          summary.style.fontWeight = count > 0 ? "600" : "";
+          summary.style.color = count > 0 ? "#1d4ed8" : "";
+        }
+        if (delBtn) {
+          delBtn.disabled = count === 0;
+          delBtn.textContent = "🗑️ 批量删除已选 (" + count + ")";
+        }
+        if (clrBtn) clrBtn.classList.toggle("hidden", count === 0);
+        if (allCb) {
+          allCb.disabled = total === 0;
+          allCb.checked = total > 0 && count === total;
+          allCb.indeterminate = count > 0 && count < total;
+        }
+      }
+
       function renderChannels(channels) {
         const tbody = $("channelTbody");
         tbody.textContent = "";
 
         if (!channels.length) {
+          selectedChannelIds.clear();
+          syncChannelBatchBar([]);
           const tr = document.createElement("tr");
           const td = document.createElement("td");
-          td.colSpan = 6;
+          td.colSpan = 7;
           td.className = "muted";
           td.style.textAlign = "center";
           td.style.padding = "24px";
-          td.textContent = "尚未添加任何渠道，请点击“+ 添加免费渠道”或上方“⚡ 一键导入 Google 免费 7 模型”。";
+          td.textContent = "尚未添加任何渠道，请点击“+ 手动添加”或上方“⚡ Google 6 模型”。";
           tr.appendChild(td);
           tbody.appendChild(tr);
           return;
@@ -1284,9 +1811,44 @@
 
         const portals = (lastState && lastState.portals) || [];
         const sorted = channels.slice().sort((a, b) => (a.priority - b.priority));
+        syncChannelBatchBar(sorted);
 
-        for (const ch of sorted) {
+        for (let idx = 0; idx < sorted.length; idx++) {
+          const ch = sorted[idx];
           const tr = document.createElement("tr");
+          if (selectedChannelIds.has(ch.id)) tr.classList.add("row-selected");
+
+          // 0. 勾选框（支持 Shift 连选）
+          const tdCheck = document.createElement("td");
+          tdCheck.className = "col-check";
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.className = "ch-row-cb";
+          cb.checked = selectedChannelIds.has(ch.id);
+          cb.setAttribute("aria-label", "选择渠道 " + ch.name);
+          cb.onclick = (ev) => {
+            if (ev.shiftKey && lastClickedChannelId && lastClickedChannelId !== ch.id) {
+              const prevIdx = sorted.findIndex((item) => item.id === lastClickedChannelId);
+              if (prevIdx >= 0) {
+                const start = Math.min(prevIdx, idx);
+                const end = Math.max(prevIdx, idx);
+                for (let k = start; k <= end; k++) {
+                  if (cb.checked) selectedChannelIds.add(sorted[k].id);
+                  else selectedChannelIds.delete(sorted[k].id);
+                }
+                lastClickedChannelId = ch.id;
+                renderChannels(channels);
+                return;
+              }
+            }
+            if (cb.checked) selectedChannelIds.add(ch.id);
+            else selectedChannelIds.delete(ch.id);
+            lastClickedChannelId = ch.id;
+            tr.classList.toggle("row-selected", cb.checked);
+            syncChannelBatchBar(sorted);
+          };
+          tdCheck.appendChild(cb);
+          tr.appendChild(tdCheck);
 
           // 1. 优先级
           const tdPrio = document.createElement("td");
@@ -1441,10 +2003,20 @@
 
           // 5. 运行状态
           const tdState = document.createElement("td");
+          const isDailyExhausted = dailyLim > 0 && usedToday >= dailyLim;
           if (!ch.enabled) {
             tdState.appendChild(makePill("已停用", "pill-off"));
           } else if (missingCfAcc || (!ch.has_api_key && !isLocal)) {
             tdState.appendChild(makePill("待配置", "pill-warn"));
+          } else if (ch.status.key_invalid) {
+            tdState.appendChild(makePill("Key失效/无免费额度", "pill-err"));
+            const reasonTxt = ch.status.cooldown_reason || ch.status.key_invalid_reason || "";
+            if (reasonTxt) {
+              const rDiv = document.createElement("div");
+              rDiv.className = "muted";
+              rDiv.textContent = reasonTxt + (ch.status.cooldown_left > 0 ? (" (" + ch.status.cooldown_left + "s)") : "");
+              tdState.appendChild(rDiv);
+            }
           } else if (ch.status.cooldown_left > 0) {
             tdState.appendChild(makePill("冷却中 " + ch.status.cooldown_left + "s", "pill-err"));
             if (ch.status.cooldown_reason) {
@@ -1453,6 +2025,8 @@
               rDiv.textContent = ch.status.cooldown_reason;
               tdState.appendChild(rDiv);
             }
+          } else if (isDailyExhausted) {
+            tdState.appendChild(makePill("今日达限", "pill-warn"));
           } else {
             tdState.appendChild(makePill("就绪可用", "pill-ok"));
           }
@@ -1568,6 +2142,7 @@
                 method: "POST",
                 body: JSON.stringify({ id: ch.id }),
               });
+              selectedChannelIds.delete(ch.id);
               showToast("已删除渠道", "ok");
               await loadState();
             } catch (e) {
@@ -1839,6 +2414,7 @@
             $("googleBundleModal").classList.contains("open") ||
             $("nvidiaBundleModal").classList.contains("open") ||
             $("autoImportModal").classList.contains("open") ||
+            $("modelScanModal").classList.contains("open") ||
             $("backupModal").classList.contains("open");
           if (!anyModalOpen && adminToken) {
             loadState().catch(() => {});
@@ -2362,7 +2938,199 @@
         }
       };
 
-      for (const id of ["sMaxHist", "sMaxTemp", "sRoutingMode", "sContextGuard", "sStripReasoning", "sDisableThinking", "sPreventBilingual", "sEnableLocalLog", "sAutoRetest", "sEncryptDpapi", "sLogRetentionDays", "sProxy", "sTimeout", "sCd429", "sCdAuth", "sMaxRetry", "sRequireKey"]) {
+      let updateBannerDismissedVer = "";
+      let updatePollTimer = null;
+
+      function renderGoogleCongestion(gc) {
+        if (!gc) return;
+        const pct = Math.round((gc.congestion_rate || 0) * 100);
+        const stateTxt = gc.is_peak
+          ? ("🔥 检测到高峰堵车（近 " + (gc.window_minutes || 10) + " 分钟拥堵率 " + pct + "% · " + (gc.window_congested || 0) + "/" + (gc.window_total || 0) + "）")
+          : ("🟢 当前畅通（近 " + (gc.window_minutes || 10) + " 分钟拥堵率 " + pct + "% · 样本 " + (gc.window_total || 0) + "）");
+        const shedTxt = gc.shed_enabled
+          ? (" · 分流" + (gc.shed_mode === "always" ? "常驻 " : "自动 ") + (gc.shed_ratio || 0) + "% · 本次已分流 " + (gc.shed_count || 0) + " 次")
+          : " · 高峰分流已关闭";
+        $("googlePeakSummary").textContent = "Google 拥堵监测：" + stateTxt + shedTxt;
+
+        const bars = $("googlePeakBars");
+        bars.textContent = "";
+        const list = Array.isArray(gc.hourly) ? gc.hourly : [];
+        let maxTot = 1;
+        for (const h of list) {
+          if ((h.total || 0) > maxTot) maxTot = h.total;
+        }
+        for (const h of list) {
+          const col = document.createElement("div");
+          col.className = "trend-col";
+          const ratePct = Math.round((h.rate || 0) * 100);
+          col.title = h.hour + ":00 | 成功 " + (h.ok || 0) + " / 拥堵(429/超时) " + (h.congested || 0) + " | 拥堵率 " + ratePct + "%" + (h.hour === gc.current_hour ? "（当前小时）" : "");
+          const bar = document.createElement("div");
+          let cls = "trend-bar";
+          if ((h.total || 0) > 0) {
+            cls += (ratePct >= 35 ? " danger" : (ratePct >= 15 ? " warn" : " active"));
+          }
+          bar.className = cls;
+          bar.style.height = (h.total || 0) > 0 ? Math.max(10, Math.round((h.total / maxTot) * 100)) + "%" : "4%";
+          if (h.hour === gc.current_hour) {
+            bar.style.outline = "2px solid #2563eb";
+          }
+          col.appendChild(bar);
+          bars.appendChild(col);
+        }
+      }
+
+      $("toggleGooglePeakBtn").onclick = () => {
+        const p = $("googlePeakPanel");
+        const hidden = p.classList.toggle("hidden");
+        $("toggleGooglePeakBtn").textContent = hidden ? "展开 24 小时拥堵图" : "收起 24 小时拥堵图";
+      };
+
+      function renderUpdateBanner(upd) {
+        const banner = $("updateBanner");
+        if (!upd) {
+          banner.classList.add("hidden");
+          return;
+        }
+        const st = upd.status || "idle";
+        const busy = (st === "downloading" || st === "verifying" || st === "extracting" || st === "restarting");
+        const hasUpd = !!upd.has_update;
+        const showBanner = busy || (hasUpd && updateBannerDismissedVer !== upd.latest_version) || st === "error";
+        if (!showBanner) {
+          banner.classList.add("hidden");
+          return;
+        }
+        banner.classList.remove("hidden");
+        const titleEl = $("updateBannerTitle");
+        const msgEl = $("updateBannerMsg");
+        const notesEl = $("updateBannerNotes");
+        const progWrap = $("updateProgressWrap");
+        const progFill = $("updateProgressFill");
+        const applyBtn = $("applyUpdateBtn");
+        const linkEl = $("updateReleaseLink");
+        const dismissBtn = $("dismissUpdateBannerBtn");
+
+        if (isSafeHttpUrl(upd.release_url)) {
+          linkEl.href = upd.release_url;
+        }
+        if (busy) {
+          titleEl.textContent = "🔄 正在自动更新到 v" + (upd.latest_version || "");
+          msgEl.textContent = upd.message || "正在下载并校验安装包...";
+          progWrap.classList.remove("hidden");
+          progFill.style.width = Math.max(4, Math.min(100, Number(upd.progress_percent || 0))) + "%";
+          applyBtn.disabled = true;
+          applyBtn.textContent = st === "restarting" ? "正在重启新版本..." : "更新进行中...";
+          dismissBtn.classList.add("hidden");
+        } else if (st === "error") {
+          titleEl.textContent = "⚠️ 自动更新提示";
+          msgEl.textContent = upd.message || upd.error || "更新检查或下载失败";
+          progWrap.classList.add("hidden");
+          applyBtn.disabled = !hasUpd;
+          applyBtn.textContent = "⚡ 重试一键更新";
+          applyBtn.classList.toggle("hidden", !hasUpd || !upd.asset_url);
+          dismissBtn.classList.remove("hidden");
+        } else if (hasUpd) {
+          titleEl.textContent = "🎉 发现新版本 v" + (upd.latest_version || "") + "（当前 v" + (upd.current_version || "") + "）";
+          msgEl.textContent = upd.message || "支持 SHA-256 校验后原地自动更新，完整保留你的全部密钥与配置。";
+          progWrap.classList.add("hidden");
+          const canAuto = st === "available" && !!upd.asset_url && !!upd.sha_url;
+          applyBtn.classList.toggle("hidden", !canAuto);
+          applyBtn.disabled = false;
+          applyBtn.textContent = "⚡ 一键校验更新并重启";
+          dismissBtn.classList.remove("hidden");
+        }
+        if (upd.release_notes && hasUpd) {
+          notesEl.textContent = upd.release_notes.slice(0, 1200);
+          notesEl.classList.remove("hidden");
+        } else {
+          notesEl.classList.add("hidden");
+        }
+      }
+
+      async function waitForRestartAndReload(expectedVer) {
+        const deadline = Date.now() + 45000;
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 1200));
+          try {
+            const resp = await fetch("/health", { cache: "no-store" });
+            if (resp.ok) {
+              const info = await resp.json();
+              if (info && info.version && (!expectedVer || info.version === expectedVer)) {
+                showToast("已成功更新至 v" + info.version + "，正在刷新页面...", "ok");
+                setTimeout(() => window.location.reload(), 600);
+                return;
+              }
+            }
+          } catch (_) {
+            // 等待新进程启动
+          }
+        }
+        showToast("新版本正在启动，请稍候手动刷新页面", "ok");
+      }
+
+      function pollUpdateProgress(expectedVer) {
+        if (updatePollTimer) clearInterval(updatePollTimer);
+        updatePollTimer = setInterval(async () => {
+          try {
+            const upd = await apiFetch("/api/admin/update/status", { method: "GET" });
+            renderUpdateBanner(upd);
+            if (upd.status === "restarting") {
+              clearInterval(updatePollTimer);
+              updatePollTimer = null;
+              waitForRestartAndReload(expectedVer || upd.latest_version);
+            } else if (upd.status === "error" || upd.status === "idle" || upd.status === "up_to_date") {
+              clearInterval(updatePollTimer);
+              updatePollTimer = null;
+            }
+          } catch (_) {
+            // 连接断开通常意味着旧进程正在退出替换为新版本
+            clearInterval(updatePollTimer);
+            updatePollTimer = null;
+            waitForRestartAndReload(expectedVer);
+          }
+        }, 800);
+      }
+
+      $("checkUpdateBtn").onclick = async () => {
+        $("checkUpdateBtn").disabled = true;
+        $("checkUpdateBtn").textContent = "检查中...";
+        updateBannerDismissedVer = "";
+        try {
+          const r = await apiFetch("/api/admin/update/check", { method: "POST", body: "{}" });
+          renderUpdateBanner(r.update);
+          showToast(r.message || "版本检查完成", "ok");
+        } catch (e) {
+          showToast("检查更新失败: " + e.message, "err");
+        } finally {
+          $("checkUpdateBtn").disabled = false;
+          $("checkUpdateBtn").textContent = "🔄 检查更新";
+        }
+      };
+
+      $("applyUpdateBtn").onclick = async () => {
+        const latestVer = (lastState && lastState.update && lastState.update.latest_version) || "";
+        if (!confirm("确定自动更新到 v" + latestVer + " 吗？\n\n更新过程将自动核验官方 SHA-256 校验码，绝不触碰 config.json / 密钥 / 日志，完成后自动重启服务。")) {
+          return;
+        }
+        $("applyUpdateBtn").disabled = true;
+        try {
+          const r = await apiFetch("/api/admin/update/apply", { method: "POST", body: "{}" });
+          renderUpdateBanner(r.update);
+          showToast(r.message || "正在下载并校验更新...", "ok");
+          pollUpdateProgress(latestVer);
+        } catch (e) {
+          $("applyUpdateBtn").disabled = false;
+          showToast("启动更新失败: " + e.message, "err");
+        }
+      };
+
+      $("dismissUpdateBannerBtn").onclick = () => {
+        if (lastState && lastState.update && lastState.update.latest_version) {
+          updateBannerDismissedVer = lastState.update.latest_version;
+        }
+        $("updateBanner").classList.add("hidden");
+      };
+
+      for (const id of ["sMaxHist", "sMaxTemp", "sRoutingMode", "sPeakShedEnabled", "sPeakShedMode", "sPeakShedRatio", "sProxyRemoteDns", "sAutoCheckUpdate", "sContextGuard", "sStripReasoning", "sDisableThinking", "sPreventBilingual", "sEnableLocalLog", "sAutoRetest", "sEncryptDpapi", "sLogRetentionDays", "sProxy", "sTimeout", "sCd429", "sCdAuth", "sMaxRetry", "sRequireKey"]) {
         $(id).addEventListener("input", () => { settingsDirty = true; });
         $(id).addEventListener("change", () => { settingsDirty = true; });
       }
@@ -2454,6 +3222,11 @@
           max_history_messages: Number($("sMaxHist").value) || 0,
           max_temperature: Number($("sMaxTemp").value) || 0,
           routing_mode: $("sRoutingMode").value === "balanced" ? "balanced" : "priority",
+          google_peak_shed_enabled: $("sPeakShedEnabled").checked,
+          google_peak_shed_mode: $("sPeakShedMode").value === "always" ? "always" : "auto",
+          google_peak_shed_ratio: Math.max(0, Math.min(80, Number($("sPeakShedRatio").value) || 0)),
+          proxy_remote_dns: $("sProxyRemoteDns").checked,
+          auto_check_update: $("sAutoCheckUpdate").checked,
           enable_context_guard: $("sContextGuard").checked,
           strip_reasoning_effort: $("sStripReasoning").checked,
           disable_thinking: $("sDisableThinking").checked,
@@ -2487,6 +3260,456 @@
       $("regenKeyBtn").onclick = () => {
         if (!confirm("确定重新生成本机 Gateway API Key 吗？旧 Key 将立即失效。")) return;
         saveGlobalSettings(true);
+      };
+
+      // VPN 风格可折叠左侧导航栏（支持展开/收起为极简图标栏并记忆状态）
+      function setSidebarCollapsed(collapsed) {
+        const sb = $("mainSidebar");
+        const btn = $("toggleSidebarBtn");
+        const ico = $("sidebarToggleIcon");
+        if (!sb) return;
+        sb.classList.toggle("collapsed", !!collapsed);
+        if (btn) btn.title = collapsed ? "展开侧边栏（显示文字）" : "收起侧边栏（仅留图标）";
+        if (ico) ico.style.transform = collapsed ? "rotate(180deg)" : "";
+        try { localStorage.setItem("fgw_sidebar_collapsed", collapsed ? "1" : "0"); } catch (_) {}
+      }
+      $("toggleSidebarBtn").onclick = () => {
+        setSidebarCollapsed(!$("mainSidebar").classList.contains("collapsed"));
+      };
+      try {
+        if (localStorage.getItem("fgw_sidebar_collapsed") === "1") {
+          setSidebarCollapsed(true);
+        }
+      } catch (_) {}
+
+      // 分页导航切换（记忆当前页，清爽零拥挤）
+      const TAB_IDS = ["overview", "channels", "settings", "logs"];
+      function switchTab(tabName) {
+        const target = TAB_IDS.includes(tabName) ? tabName : "overview";
+        for (const t of TAB_IDS) {
+          const panel = $("tab-" + t);
+          if (panel) panel.classList.toggle("hidden", t !== target);
+        }
+        document.querySelectorAll("#mainTabNav .tab-btn").forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.tab === target);
+        });
+        try { sessionStorage.setItem("fgw_active_tab", target); } catch (_) {}
+      }
+      document.querySelectorAll("#mainTabNav .tab-btn").forEach((btn) => {
+        btn.onclick = () => switchTab(btn.dataset.tab);
+      });
+      $("statJumpChannels").onclick = () => switchTab("channels");
+      $("statJumpLogs").onclick = () => switchTab("logs");
+      $("quickGoChannelsBtn").onclick = () => switchTab("channels");
+      $("quickGoAutoImportBtn").onclick = () => {
+        switchTab("channels");
+        $("openAutoImportBtn").click();
+      };
+      $("quickGoScanModelsBtn").onclick = () => {
+        switchTab("channels");
+        openAndRunModelScan();
+      };
+      try {
+        const savedTab = sessionStorage.getItem("fgw_active_tab");
+        if (savedTab && TAB_IDS.includes(savedTab)) switchTab(savedTab);
+      } catch (_) {}
+
+      // 实时扫描全池模型下架 / 新增并一键同步
+      let lastModelScanReport = null;
+
+      function syncModelScanApplyBtn() {
+        const retCnt = document.querySelectorAll('#modelScanBody input[data-scan-retired-id]:checked').length;
+        const addCnt = document.querySelectorAll('#modelScanBody input[data-scan-new-payload]:checked').length;
+        const total = retCnt + addCnt;
+        const btn = $("applyModelScanBtn");
+        if (!btn) return;
+        btn.disabled = total === 0;
+        btn.textContent = total > 0 ? ("✅ 一键应用选中变动 (" + total + ")") : "✅ 应用选中变动";
+      }
+
+      function buildScanNewModelRow(nm) {
+        const level = nm.advice_level || "optional";
+        const isRec = level === "recommended";
+        const isSkip = level === "skip";
+        const row = document.createElement("label");
+        row.className = "scan-row" + (isRec ? " rec" : (isSkip ? " skip" : ""));
+
+        const left = document.createElement("span");
+        left.style.display = "inline-flex";
+        left.style.alignItems = "flex-start";
+        left.style.gap = "8px";
+        left.style.flex = "1";
+        left.style.minWidth = "220px";
+
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = isRec;
+        cb.style.marginTop = "3px";
+        cb.dataset.scanNewPayload = JSON.stringify({
+          source_channel_id: nm.source_channel_id,
+          model: nm.model,
+          name: nm.suggested_name,
+          priority: nm.priority,
+          daily_limit: nm.daily_limit,
+          rpm_limit: nm.rpm_limit,
+        });
+        cb.onchange = syncModelScanApplyBtn;
+
+        const txtCol = document.createElement("div");
+        const modelLine = document.createElement("div");
+        modelLine.textContent = nm.model;
+        modelLine.style.fontFamily = "Consolas, monospace";
+        modelLine.style.fontWeight = isRec ? "700" : "500";
+        txtCol.appendChild(modelLine);
+        if (nm.advice_reason) {
+          const reasonLine = document.createElement("div");
+          reasonLine.className = "scan-reason";
+          reasonLine.textContent = (nm.advice_source === "ai" ? "🤖 " : "") + nm.advice_reason;
+          txtCol.appendChild(reasonLine);
+        }
+        left.appendChild(cb);
+        left.appendChild(txtCol);
+        row.appendChild(left);
+
+        const rightWrap = document.createElement("span");
+        rightWrap.style.display = "inline-flex";
+        rightWrap.style.alignItems = "center";
+        rightWrap.style.gap = "5px";
+        rightWrap.style.flexWrap = "wrap";
+        if (isRec) {
+          rightWrap.appendChild(makePill(nm.advice_source === "ai" ? "🤖 AI推荐加入" : "⭐ 推荐加入", "pill-ok"));
+        } else if (isSkip) {
+          rightWrap.appendChild(makePill("⏭️ 不建议", "pill-off"));
+        } else {
+          rightWrap.appendChild(makePill("💡 可选备用", "pill-prio"));
+        }
+        if (nm.probe_badge) {
+          rightWrap.appendChild(makePill(nm.probe_badge, nm.probe_verdict === "ok" ? "pill-ok" : "pill-warn"));
+        }
+        rightWrap.appendChild(makePill("P" + nm.priority + " · " + nm.hint, "pill-prio"));
+        row.appendChild(rightWrap);
+        return row;
+      }
+
+      function renderModelScanReport(report) {
+        const body = $("modelScanBody");
+        body.textContent = "";
+        if (!report || !report.accounts || !report.accounts.length) {
+          const empty = document.createElement("div");
+          empty.className = "muted";
+          empty.style.padding = "18px";
+          empty.style.textAlign = "center";
+          empty.textContent = (report && report.message) || "未发现可扫描的上游账号。";
+          body.appendChild(empty);
+          syncModelScanApplyBtn();
+          return;
+        }
+        $("modelScanSummary").textContent = report.message || "";
+
+        for (const acc of report.accounts) {
+          const card = document.createElement("div");
+          card.className = "scan-account-card";
+          const hdr = document.createElement("div");
+          hdr.style.display = "flex";
+          hdr.style.justifyContent = "space-between";
+          hdr.style.alignItems = "center";
+          hdr.style.flexWrap = "wrap";
+          hdr.style.gap = "6px";
+          const title = document.createElement("div");
+          title.style.fontWeight = "700";
+          title.textContent = acc.platform_name + (acc.account_tag ? (" [" + acc.account_tag + "]") : "") + " · " + acc.key_masked;
+          hdr.appendChild(title);
+          hdr.appendChild(makePill(acc.ok ? acc.message : ("扫描失败: " + acc.message), acc.ok ? ((acc.retired && acc.retired.length) ? "pill-warn" : "pill-ok") : "pill-err"));
+          card.appendChild(hdr);
+
+          if (acc.retired && acc.retired.length) {
+            const sub = document.createElement("div");
+            sub.style.marginTop = "8px";
+            sub.style.fontWeight = "600";
+            sub.style.fontSize = "12.5px";
+            sub.style.color = "#b91c1c";
+            sub.textContent = "🔴 已下架 / 实测不可用（建议停用或删除，已自动勾选）：";
+            card.appendChild(sub);
+            for (const r of acc.retired) {
+              const row = document.createElement("label");
+              row.className = "scan-row";
+              const left = document.createElement("span");
+              left.style.display = "inline-flex";
+              left.style.alignItems = "center";
+              left.style.gap = "8px";
+              const cb = document.createElement("input");
+              cb.type = "checkbox";
+              cb.checked = true;
+              cb.dataset.scanRetiredId = r.id;
+              cb.onchange = syncModelScanApplyBtn;
+              const txt = document.createElement("span");
+              txt.textContent = r.name + " (" + r.model + ")";
+              left.appendChild(cb);
+              left.appendChild(txt);
+              row.appendChild(left);
+              const rightWrap = document.createElement("span");
+              rightWrap.style.display = "inline-flex";
+              rightWrap.style.alignItems = "center";
+              rightWrap.style.gap = "6px";
+              rightWrap.style.flexWrap = "wrap";
+              if (r.reason) {
+                rightWrap.appendChild(makePill(r.reason, "pill-warn"));
+              }
+              rightWrap.appendChild(makePill(r.enabled ? "当前启用中" : "已停用", r.enabled ? "pill-err" : "pill-off"));
+              row.appendChild(rightWrap);
+              card.appendChild(row);
+            }
+          }
+
+          if (acc.new_models && acc.new_models.length) {
+            const recList = acc.new_models.filter((x) => (x.advice_level || "optional") === "recommended");
+            const optList = acc.new_models.filter((x) => (x.advice_level || "optional") === "optional");
+            const skipList = acc.new_models.filter((x) => (x.advice_level || "optional") === "skip");
+
+            if (recList.length) {
+              const sub = document.createElement("div");
+              sub.style.marginTop = "8px";
+              sub.style.fontWeight = "600";
+              sub.style.fontSize = "12.5px";
+              sub.style.color = "#15803d";
+              sub.textContent = "⭐ 推荐加入（已自动勾选，可直接点右下角一键同步）：";
+              card.appendChild(sub);
+              for (const nm of recList) card.appendChild(buildScanNewModelRow(nm));
+            }
+
+            if (optList.length) {
+              const sub = document.createElement("div");
+              sub.style.marginTop = "8px";
+              sub.style.fontWeight = "600";
+              sub.style.fontSize = "12.5px";
+              sub.style.color = "#1d4ed8";
+              sub.textContent = "💡 可选备用（默认未勾，按需选择）：";
+              card.appendChild(sub);
+              for (const nm of optList) card.appendChild(buildScanNewModelRow(nm));
+            }
+
+            if (skipList.length) {
+              const details = document.createElement("details");
+              details.className = "scan-skip-details";
+              const sum = document.createElement("summary");
+              sum.textContent = "⏭️ 已自动跳过 " + skipList.length + " 个不建议加入的模型（共享额度旧版 / 参数偏小，点此展开查看原因）";
+              details.appendChild(sum);
+              for (const nm of skipList) details.appendChild(buildScanNewModelRow(nm));
+              card.appendChild(details);
+            }
+          }
+
+          if (acc.ok && (!acc.retired || !acc.retired.length) && (!acc.new_models || !acc.new_models.length)) {
+            const okNote = document.createElement("div");
+            okNote.className = "muted";
+            okNote.style.marginTop = "6px";
+            okNote.textContent = "✅ 该账号已配置模型全部正常，暂无下架或可新增的免费聊天模型。";
+            card.appendChild(okNote);
+          }
+          if (acc.ok && acc.filtered_summary) {
+            const fNote = document.createElement("div");
+            fNote.className = "muted";
+            fNote.style.marginTop = "6px";
+            fNote.style.fontSize = "12px";
+            fNote.textContent = "🧹 " + acc.filtered_summary;
+            card.appendChild(fNote);
+          }
+          body.appendChild(card);
+        }
+        syncModelScanApplyBtn();
+      }
+
+      async function openAndRunModelScan() {
+        $("modelScanModal").classList.add("open");
+        const verifyLive = $("modelScanVerifyLive") ? $("modelScanVerifyLive").checked : true;
+        const aiAdvise = $("modelScanAiAdvise") ? $("modelScanAiAdvise").checked : true;
+        $("modelScanSummary").textContent = verifyLive
+          ? (aiAdvise
+            ? "正在拉取 /models、并发实测验真并调用池内主力 AI 自动把关分级，约需 6~12 秒..."
+            : "正在拉取各平台 /models 并并发发轻量请求实测验真，约需 5~10 秒...")
+          : "正在拉取各平台官方 /models 目录快速比对，请稍候...";
+        $("modelScanBody").textContent = "";
+        $("applyModelScanBtn").disabled = true;
+        $("applyModelScanBtn").textContent = "✅ 应用选中变动";
+        $("rerunModelScanBtn").disabled = true;
+        try {
+          const r = await apiFetch("/api/admin/models/scan", {
+            method: "POST",
+            body: JSON.stringify({ verify_live: verifyLive, ai_advise: aiAdvise }),
+          });
+          lastModelScanReport = r;
+          renderModelScanReport(r);
+        } catch (e) {
+          $("modelScanSummary").textContent = "扫描失败: " + e.message;
+        } finally {
+          $("rerunModelScanBtn").disabled = false;
+        }
+      }
+
+      $("openModelScanBtn").onclick = () => openAndRunModelScan();
+      $("rerunModelScanBtn").onclick = () => openAndRunModelScan();
+      $("closeModelScanBtn").onclick = () => $("modelScanModal").classList.remove("open");
+      $("cancelModelScanBtn").onclick = () => $("modelScanModal").classList.remove("open");
+
+      $("applyModelScanBtn").onclick = async () => {
+        const retiredIds = [];
+        document.querySelectorAll('#modelScanBody input[data-scan-retired-id]:checked').forEach((el) => {
+          retiredIds.push(el.dataset.scanRetiredId);
+        });
+        const addModels = [];
+        document.querySelectorAll('#modelScanBody input[data-scan-new-payload]:checked').forEach((el) => {
+          try { addModels.push(JSON.parse(el.dataset.scanNewPayload)); } catch (_) {}
+        });
+        if (!retiredIds.length && !addModels.length) {
+          showToast("请至少勾选一项要停用/删除或新增的模型", "err");
+          return;
+        }
+        const delMode = $("modelScanDeleteRetired").checked;
+        $("applyModelScanBtn").disabled = true;
+        try {
+          const r = await apiFetch("/api/admin/models/apply-sync", {
+            method: "POST",
+            body: JSON.stringify({
+              disable_ids: delMode ? [] : retiredIds,
+              delete_ids: delMode ? retiredIds : [],
+              add_models: addModels,
+            }),
+          });
+          $("modelScanModal").classList.remove("open");
+          showToast(r.message || "模型变动已同步", "ok");
+          await loadState();
+        } catch (e) {
+          showToast("应用变动失败: " + e.message, "err");
+        } finally {
+          $("applyModelScanBtn").disabled = false;
+        }
+      };
+
+      $("selectAllChannelsCb").onchange = () => {
+        const channels = (lastState && lastState.channels) || [];
+        if ($("selectAllChannelsCb").checked) {
+          for (const ch of channels) selectedChannelIds.add(ch.id);
+        } else {
+          selectedChannelIds.clear();
+        }
+        renderChannels(channels);
+      };
+
+      $("selectSameKeyChannelsBtn").onclick = () => {
+        const channels = (lastState && lastState.channels) || [];
+        if (!selectedChannelIds.size) {
+          showToast("请先勾选任意 1 条渠道，再点此按钮自动全选同 Key 的全部模型", "err");
+          return;
+        }
+        const groups = new Set();
+        for (const ch of channels) {
+          if (selectedChannelIds.has(ch.id)) {
+            const g = getChannelKeyGroupToken(ch);
+            if (g) groups.add(g);
+          }
+        }
+        if (!groups.size) {
+          showToast("当前勾选项未配置 API Key，无法按同 Key 匹配", "err");
+          return;
+        }
+        let added = 0;
+        let matched = 0;
+        for (const ch of channels) {
+          const g = getChannelKeyGroupToken(ch);
+          if (g && groups.has(g)) {
+            matched++;
+            if (!selectedChannelIds.has(ch.id)) {
+              selectedChannelIds.add(ch.id);
+              added++;
+            }
+          }
+        }
+        renderChannels(channels);
+        showToast("已选中同 Key 渠道共 " + matched + " 条" + (added > 0 ? ("（新增选中 " + added + " 条）") : ""), "ok");
+      };
+
+      $("selectInvalidChannelsBtn").onclick = () => {
+        const channels = (lastState && lastState.channels) || [];
+        const bad = channels.filter((ch) => ch.status && (ch.status.key_invalid || [401, 403, 404].includes(ch.status.last_status)));
+        if (!bad.length) {
+          showToast("当前没有检测到失效 Key（401/403/404）渠道", "ok");
+          return;
+        }
+        for (const ch of bad) selectedChannelIds.add(ch.id);
+        renderChannels(channels);
+        showToast("已选中 " + bad.length + " 条失效/鉴权异常渠道，可直接点击右侧批量删除", "ok");
+      };
+
+      $("selectEmptyKeyChannelsBtn").onclick = () => {
+        const channels = (lastState && lastState.channels) || [];
+        const emptyList = channels.filter((ch) => {
+          const isLocal = /^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(ch.base_url || "");
+          const missingCfAcc = (ch.base_url || "").includes("YOUR_ACCOUNT_ID");
+          return missingCfAcc || (!ch.has_api_key && !isLocal);
+        });
+        if (!emptyList.length) {
+          showToast("当前没有未填写 Key 的待配置渠道", "ok");
+          return;
+        }
+        for (const ch of emptyList) selectedChannelIds.add(ch.id);
+        renderChannels(channels);
+        showToast("已选中 " + emptyList.length + " 条未填 Key 渠道", "ok");
+      };
+
+      $("clearSelectedChannelsBtn").onclick = () => {
+        selectedChannelIds.clear();
+        renderChannels((lastState && lastState.channels) || []);
+      };
+
+      $("batchDeleteChannelsBtn").onclick = async () => {
+        const channels = (lastState && lastState.channels) || [];
+        const picked = channels.filter((ch) => selectedChannelIds.has(ch.id));
+        if (!picked.length) {
+          showToast("请先勾选要删除的渠道", "err");
+          return;
+        }
+        const preview = picked.slice(0, 6).map((c) => "· " + c.name).join("\n");
+        const more = picked.length > 6 ? ("\n... 等共 " + picked.length + " 条渠道") : "";
+        if (!confirm("确定批量删除以下 " + picked.length + " 条渠道吗？此操作不可撤销：\n\n" + preview + more)) {
+          return;
+        }
+        const btn = $("batchDeleteChannelsBtn");
+        btn.disabled = true;
+        btn.textContent = "删除中...";
+        try {
+          let msg = "";
+          try {
+            const r = await apiFetch("/api/admin/channels/batch-delete", {
+              method: "POST",
+              body: JSON.stringify({ ids: picked.map((c) => c.id) }),
+            });
+            msg = r.message || ("已批量删除 " + picked.length + " 条渠道");
+          } catch (e) {
+            if (String(e && e.message || "") === "未知管理接口") {
+              // 兼容尚未重启的旧进程热刷新前端：逐条调用删除接口兜底
+              let okCnt = 0;
+              for (const c of picked) {
+                await apiFetch("/api/admin/channels/delete", {
+                  method: "POST",
+                  body: JSON.stringify({ id: c.id }),
+                });
+                selectedChannelIds.delete(c.id);
+                okCnt++;
+              }
+              msg = "已批量删除 " + okCnt + " 条渠道";
+            } else {
+              throw e;
+            }
+          }
+          selectedChannelIds.clear();
+          showToast(msg, "ok");
+          await loadState();
+        } catch (e) {
+          showToast("批量删除失败: " + e.message, "err");
+          await loadState();
+        } finally {
+          syncChannelBatchBar((lastState && lastState.channels) || []);
+        }
       };
 
       initTokenFromHash().then(() => {

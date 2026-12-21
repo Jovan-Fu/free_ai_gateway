@@ -131,6 +131,122 @@ class DesktopAppTests(unittest.TestCase):
             self.assertFalse(stale_dir.exists())
             self.assertTrue(other_dir.is_dir())
 
+    def test_webview_exit_and_fallback_keep_gateway_alive_in_tray(self):
+        import threading
+
+        class FakeEvents:
+            def __init__(self):
+                self._handlers = []
+            def __iadd__(self, fn):
+                self._handlers.append(fn)
+                return self
+
+        class FakeWin:
+            def __init__(self):
+                self.events = mock.Mock()
+                self.events.closing = FakeEvents()
+                self.events.shown = FakeEvents()
+
+        # Case 1: WebView2 start() returns unexpectedly (e.g. Edge auto-update) while not quitting -> stays alive in tray!
+        with tempfile.TemporaryDirectory() as td:
+            p = pathlib.Path(td)
+            state = d.gateway.GatewayState(str(p / "config.json"), str(p / "usage.json"))
+            ctrl = d.DesktopAppController(state, mock.Mock(), 19993, d.SingleInstanceLock(19993))
+            tray = mock.Mock()
+            fake_wv = mock.Mock()
+            fake_wv.settings = {}
+            fake_wv.create_window.return_value = FakeWin()
+            fake_wv.start.return_value = None  # Exits immediately without setting ctrl.quitting!
+
+            done = threading.Event()
+            def run_loop():
+                d._run_desktop_ui_loop(ctrl, state, tray, start_hidden=False, webview_mod=fake_wv)
+                done.set()
+
+            with mock.patch.object(d, "get_webview_storage_dir", return_value=str(p / "wv")), \
+                    mock.patch.object(d, "cleanup_stale_webview_sessions"), \
+                    mock.patch.object(d, "open_standalone_fallback_window") as fallback_open:
+                t = threading.Thread(target=run_loop, daemon=True)
+                t.start()
+                # Must stay alive in tray loop (not exit immediately!)
+                self.assertFalse(done.wait(0.25))
+                self.assertIsNone(ctrl.window)
+                fallback_open.assert_not_called()
+                self.assertTrue(any(e.get("event") == "桌面窗口意外退出" for e in state.logs))
+                tray.show_balloon.assert_called_once()
+                # Now signal quit -> exits cleanly
+                ctrl.quitting.set()
+                self.assertTrue(done.wait(2.0))
+
+        # Case 2: WebView2 start() raises exception -> logs diagnostic warning + falls back + stays alive in tray!
+        with tempfile.TemporaryDirectory() as td:
+            p = pathlib.Path(td)
+            state = d.gateway.GatewayState(str(p / "config.json"), str(p / "usage.json"))
+            ctrl = d.DesktopAppController(state, mock.Mock(), 19994, d.SingleInstanceLock(19994))
+            tray = mock.Mock()
+            fake_wv = mock.Mock()
+            fake_wv.settings = {}
+            fake_wv.create_window.return_value = FakeWin()
+            fake_wv.start.side_effect = RuntimeError("WebView2 runtime missing")
+
+            done = threading.Event()
+            def run_loop_err():
+                d._run_desktop_ui_loop(ctrl, state, tray, start_hidden=False, webview_mod=fake_wv)
+                done.set()
+
+            with mock.patch.object(d, "get_webview_storage_dir", return_value=str(p / "wv")), \
+                    mock.patch.object(d, "cleanup_stale_webview_sessions"), \
+                    mock.patch.object(d, "open_standalone_fallback_window") as fallback_open:
+                t = threading.Thread(target=run_loop_err, daemon=True)
+                t.start()
+                self.assertFalse(done.wait(0.25))
+                fallback_open.assert_called_once()
+                self.assertTrue(any(e.get("event") == "桌面窗口初始化回退" for e in state.logs))
+                ctrl.quitting.set()
+                self.assertTrue(done.wait(2.0))
+
+    def test_v163_sec_desktop_logs_redact_host_paths_and_stop_on_closed_socket(self):
+        import threading
+
+        with tempfile.TemporaryDirectory() as td:
+            p = pathlib.Path(td)
+            state = d.gateway.GatewayState(str(p / "config.json"), str(p / "usage.json"))
+
+            # 1. Closed socket (fileno() == -1) exits _serve_http_supervised immediately without spinning, and redacts user path
+            bad_server = mock.Mock()
+            bad_server.fileno.return_value = -1
+            bad_server.serve_forever.side_effect = OSError(r"Socket error at C:\Users\PrivateUser\AppData\Temp\sock")
+            quitting = threading.Event()
+            d._serve_http_supervised(bad_server, state, quitting)
+            bad_server.serve_forever.assert_called_once()
+            err_logs = [e for e in state.logs if e.get("event") == "网关监听异常"]
+            self.assertEqual(len(err_logs), 1)
+            self.assertNotIn("PrivateUser", err_logs[0]["detail"])
+            self.assertIn("[USER]", err_logs[0]["detail"])
+
+            # 2. WebView import error redacts user path in fallback log
+            ctrl = d.DesktopAppController(state, mock.Mock(), 19995, d.SingleInstanceLock(19995))
+            done = threading.Event()
+            def run_imp_err():
+                d._run_desktop_ui_loop(
+                    ctrl,
+                    state,
+                    None,
+                    start_hidden=True,
+                    webview_mod=None,
+                    webview_import_err=r"Missing DLL in C:\Users\PrivateUser\venv\webview.dll",
+                )
+                done.set()
+            t = threading.Thread(target=run_imp_err, daemon=True)
+            t.start()
+            self.assertFalse(done.wait(0.2))
+            fb_logs = [e for e in state.logs if e.get("event") == "桌面窗口初始化回退"]
+            self.assertEqual(len(fb_logs), 1)
+            self.assertNotIn("PrivateUser", fb_logs[0]["detail"])
+            self.assertIn("[USER]", fb_logs[0]["detail"])
+            ctrl.quitting.set()
+            self.assertTrue(done.wait(2.0))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

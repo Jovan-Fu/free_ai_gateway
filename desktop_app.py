@@ -766,6 +766,10 @@ class DesktopAppController:
     def shutdown_now(self):
         if self.quitting.is_set():
             return
+        try:
+            self.state.add_log("info", "网关正常退出", detail="收到退出或更新重启指令，正在安全停止本地服务")
+        except Exception:
+            pass
         self.quitting.set()
         if self.tray:
             self.tray.stop()
@@ -800,6 +804,174 @@ class DesktopAppController:
                 self.window.hide()
             except Exception:
                 pass
+
+
+def _is_windows_dark_mode() -> bool:
+    """检测 Windows 系统应用浅色/深色主题设置（AppsUseLightTheme == 0 表示深色模式）。"""
+    if os.name != "nt":
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        ) as key:
+            val, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+            return int(val) == 0
+    except Exception:
+        return False
+
+
+def _apply_win32_dark_titlebar_if_needed(window_title: str):
+    """在 Windows 10/11 深色模式下为原生窗口标题栏启用沉浸式深色边框（失败静默跳过，绝不影响运行）。"""
+    if os.name != "nt" or not _is_windows_dark_mode():
+        return
+    try:
+        hwnd = ctypes.windll.user32.FindWindowW(None, str(window_title or ""))
+        if not hwnd:
+            return
+        dwmapi = ctypes.windll.dwmapi
+        val = ctypes.c_int(1)
+        for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (Win11/Win10 20H1+ & 1903+)
+            res = dwmapi.DwmSetWindowAttribute(
+                ctypes.c_void_p(hwnd),
+                ctypes.c_uint(attr),
+                ctypes.byref(val),
+                ctypes.sizeof(val),
+            )
+            if res == 0:
+                break
+    except Exception:
+        pass
+
+
+def _serve_http_supervised(server: gateway.ThreadingHTTPServer, state: gateway.GatewayState, quitting_event: threading.Event):
+    """守护 HTTP 网关监听循环：意外异常时脱敏记录日志并按指数退避恢复，底层监听已关闭时安全退出避免日志刷屏。"""
+    backoff_sec = 1.0
+    while not quitting_event.is_set():
+        try:
+            server.serve_forever()
+            break
+        except Exception as e:
+            if quitting_event.is_set():
+                break
+            sock_closed = False
+            try:
+                if hasattr(server, "fileno") and server.fileno() < 0:
+                    sock_closed = True
+            except Exception:
+                sock_closed = True
+            safe_err = gateway.sanitize_error_text(gateway.redact_host_paths(str(e)), 180)
+            try:
+                if sock_closed:
+                    state.add_log("error", "网关监听异常", detail=f"底层监听套接字已关闭，停止监听循环: {safe_err}")
+                else:
+                    state.add_log("error", "网关监听异常", detail=f"HTTP 服务线程捕获异常并将在 {int(backoff_sec)} 秒后自动恢复: {safe_err}")
+            except Exception:
+                pass
+            if sock_closed:
+                break
+            quitting_event.wait(backoff_sec)
+            backoff_sec = min(15.0, backoff_sec * 2.0)
+
+
+def _run_desktop_ui_loop(
+    ctrl: DesktopAppController,
+    state: gateway.GatewayState,
+    tray,
+    start_hidden: bool,
+    webview_mod=None,
+    webview_import_err: str = "",
+) -> str:
+    """
+    运行原生桌面窗口并在任何非主动退出情况下保持右下角系统托盘 7x24 保活：
+    - 若 WebView2 初始化失败（缺少运行库 / 被安全软件拦截）：写入清晰诊断日志并切换独立浏览器窗口 + 托盘保活；
+    - 若 WebView2 运行中途因 Edge/WebView2 自动更新或渲染器崩溃而意外退出：绝不顺带关闭 HTTP 网关，
+      立即写入诊断日志并自动转入右下角托盘继续 7x24 提供服务！
+    返回本次创建的 session_storage 路径以便退出清理。
+    """
+    session_storage = ""
+    started_native = False
+    fallback_reason = ""
+
+    if webview_mod is None and webview_import_err:
+        safe_imp = gateway.sanitize_error_text(gateway.redact_host_paths(str(webview_import_err)), 180)
+        fallback_reason = f"pywebview 模块加载失败: {safe_imp}"
+    elif webview_mod is not None:
+        try:
+            webview_root = get_webview_storage_dir()
+            cleanup_stale_webview_sessions(webview_root)
+            session_storage = os.path.join(webview_root, f"session_{os.getpid()}")
+            webview_mod.settings["ALLOW_DOWNLOADS"] = True
+            webview_mod.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+            win_title = f"Free AI Gateway v{gateway.APP_VERSION}"
+            bg_color = "#0f172a" if _is_windows_dark_mode() else "#f4f6fb"
+            win = webview_mod.create_window(
+                title=win_title,
+                url=ctrl.build_launch_url(),
+                width=1240,
+                height=840,
+                min_size=(920, 620),
+                hidden=start_hidden,
+                text_select=True,
+                background_color=bg_color,
+            )
+            ctrl.window = win
+            win.events.closing += ctrl.on_window_closing
+            if hasattr(win.events, "shown"):
+                try:
+                    win.events.shown += lambda: threading.Timer(
+                        0.15, lambda: _apply_win32_dark_titlebar_if_needed(win_title)
+                    ).start()
+                except Exception:
+                    pass
+            started_native = True
+            webview_mod.start(
+                gui="edgechromium",
+                debug=False,
+                private_mode=True,
+                storage_path=session_storage,
+                icon=ctrl.icon_path or None,
+            )
+        except Exception as e:
+            ctrl.window = None
+            started_native = False
+            safe_e = gateway.sanitize_error_text(gateway.redact_host_paths(str(e)), 180)
+            fallback_reason = f"WebView2 桌面窗口启动失败: {safe_e}"
+
+    if not ctrl.quitting.is_set():
+        ctrl.window = None
+        if started_native:
+            # 关键修复：WebView2 在用户未点「退出」时意外返回（例如微软 Edge/WebView2 后台静默更新），
+            # 绝不连带关闭 HTTP 网关，自动转入系统托盘继续 7x24 保活！
+            state.add_log(
+                "warning",
+                "桌面窗口意外退出",
+                detail="内嵌桌面窗口已关闭或被系统更新重启，网关已自动转入右下角托盘继续 7x24 运行（点击托盘图标可重新打开管理页）",
+            )
+            if tray is not None:
+                tray.show_balloon(
+                    f"Free AI Gateway v{gateway.APP_VERSION} 仍在后台运行",
+                    "桌面窗口因系统更新或异常关闭，AI 网关已自动在右下角托盘继续保活。",
+                )
+        else:
+            if fallback_reason:
+                state.add_log(
+                    "warning",
+                    "桌面窗口初始化回退",
+                    detail=f"{fallback_reason}；已切换为独立浏览器窗口并在系统托盘持续保活",
+                )
+            if not start_hidden:
+                open_standalone_fallback_window(ctrl.build_launch_url())
+            if tray is not None:
+                tray.show_balloon(
+                    f"Free AI Gateway v{gateway.APP_VERSION} 已在托盘运行",
+                    "点击右下角图标可随时打开管理界面；程序将在后台持续提供服务。",
+                )
+        while not ctrl.quitting.is_set():
+            ctrl.quitting.wait(0.3)
+
+    return session_storage
 
 
 def run_desktop_app(argv=None):
@@ -848,13 +1020,18 @@ def run_desktop_app(argv=None):
         )
         sys.exit(1)
 
-    server_thread = threading.Thread(target=server.serve_forever, name="GatewayHTTPThread", daemon=True)
+    ctrl = DesktopAppController(state, server, port, single_lock)
+    state.register_shutdown_callback(ctrl.shutdown_now)
+    server_thread = threading.Thread(
+        target=_serve_http_supervised,
+        args=(server, state, ctrl.quitting),
+        name="GatewayHTTPThread",
+        daemon=True,
+    )
     server_thread.start()
     gateway.start_background_retest_worker(state)
     gateway.start_background_update_check(state)
 
-    ctrl = DesktopAppController(state, server, port, single_lock)
-    state.register_shutdown_callback(ctrl.shutdown_now)
     tray = Win32TrayIcon(
         wnd_class=single_lock.wnd_class,
         wakeup_msg_name=single_lock.wakeup_msg_name,
@@ -874,54 +1051,22 @@ def run_desktop_app(argv=None):
     session_storage = ""
     try:
         webview_mod = None
+        webview_import_err = ""
         try:
             import webview as _webview
             webview_mod = _webview
-        except Exception:
+        except Exception as e:
             webview_mod = None
+            webview_import_err = str(e)
 
-        started_native = False
-        if webview_mod is not None:
-            try:
-                webview_root = get_webview_storage_dir()
-                cleanup_stale_webview_sessions(webview_root)
-                session_storage = os.path.join(webview_root, f"session_{os.getpid()}")
-                webview_mod.settings["ALLOW_DOWNLOADS"] = True
-                webview_mod.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
-                win = webview_mod.create_window(
-                    title=f"Free AI Gateway v{gateway.APP_VERSION}",
-                    url=ctrl.build_launch_url(),
-                    width=1240,
-                    height=840,
-                    min_size=(920, 620),
-                    hidden=start_hidden,
-                    text_select=True,
-                    background_color="#f4f6fb",
-                )
-                ctrl.window = win
-                win.events.closing += ctrl.on_window_closing
-                started_native = True
-                webview_mod.start(
-                    gui="edgechromium",
-                    debug=False,
-                    private_mode=True,
-                    storage_path=session_storage,
-                    icon=ctrl.icon_path or None,
-                )
-            except Exception:
-                ctrl.window = None
-                started_native = False
-
-        if not started_native and not ctrl.quitting.is_set():
-            # 未安装 pywebview 或缺少 WebView2 Runtime 时的平滑兜底：依然无黑框 + 托盘常驻 + 独立 App 窗口
-            if not start_hidden:
-                open_standalone_fallback_window(ctrl.build_launch_url())
-            tray.show_balloon(
-                f"Free AI Gateway v{gateway.APP_VERSION} 已在托盘运行",
-                "点击右下角图标可随时打开管理界面；程序将在后台持续提供服务。",
-            )
-            while not ctrl.quitting.is_set():
-                time.sleep(0.3)
+        session_storage = _run_desktop_ui_loop(
+            ctrl,
+            state,
+            tray,
+            start_hidden=start_hidden,
+            webview_mod=webview_mod,
+            webview_import_err=webview_import_err,
+        )
     finally:
         ctrl.quitting.set()
         gateway.stop_background_retest_worker(state)

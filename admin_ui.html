@@ -3,16 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
   <title>Free AI Gateway - 本地免费 AI 轮询网关</title>
   <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png?v=2" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=2" />
   <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico?v=2" />
   <style>
     :root {
+      color-scheme: light;
       --bg: #f4f6fb;
       --card: #ffffff;
+      --surface-soft: #f8fafc;
       --border: #e2e8f0;
+      --border-strong: #cbd5e1;
       --text: #1e293b;
+      --text-strong: #0f172a;
+      --text-sub: #334155;
       --muted: #64748b;
       --primary: #2563eb;
       --primary-hover: #1d4ed8;
@@ -23,8 +29,162 @@
       --danger: #dc2626;
       --danger-bg: #fee2e2;
       --info-bg: #eff6ff;
+      --btn-bg: #ffffff;
+      --btn-hover: #f1f5f9;
+      --input-bg: #ffffff;
+      --input-border: #cbd5e1;
+      --focus-ring: #93c5fd;
+      --header-bg: linear-gradient(135deg, #1e3a8a, #2563eb);
+      --header-shadow: 0 2px 10px rgba(30, 58, 138, 0.22);
+      --sidebar-bg: #ffffff;
+      --sidebar-divider: #f1f5f9;
+      --tab-badge-bg: #e2e8f0;
+      --tab-badge-text: #334155;
+      --pill-off-bg: #e2e8f0;
+      --pill-off-text: #475569;
+      --bar-track: #e2e8f0;
+      --trend-idle: #cbd5e1;
+      --tip-text: #1e3a8a;
+      --cf-bg: #fff7ed;
+      --cf-border: #fed7aa;
+      --danger-box-bg: #fef2f2;
+      --danger-box-border: #fecaca;
+      --danger-box-text: #991b1b;
+      --row-selected-bg: #eff6ff;
+      --row-selected-border: #bfdbfe;
+      --link-border: #bfdbfe;
+      --scan-rec-bg: #f0fdf4;
+      --scan-rec-border: #86efac;
+      --scan-reason: #475569;
+      --banner-bg: linear-gradient(135deg, #eff6ff 0%, #f0fdf4 100%);
+      --banner-border: #93c5fd;
+      --banner-title: #1e3a8a;
+      --banner-notes-bg: rgba(255, 255, 255, 0.78);
+      --banner-notes-border: #dbeafe;
+      --modal-backdrop: rgba(15, 23, 42, 0.45);
+      --modal-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
+      --log-bg: #0f172a;
+      --log-text: #e2e8f0;
       --radius: 10px;
       --shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        color-scheme: dark;
+        --bg: #0b1120;
+        --card: #111827;
+        --surface-soft: #172033;
+        --border: #263348;
+        --border-strong: #364763;
+        --text: #e2e8f0;
+        --text-strong: #f8fafc;
+        --text-sub: #cbd5e1;
+        --muted: #94a3b8;
+        --primary: #3b82f6;
+        --primary-hover: #2563eb;
+        --success: #4ade80;
+        --success-bg: rgba(22, 163, 74, 0.22);
+        --warn: #fbbf24;
+        --warn-bg: rgba(217, 119, 6, 0.22);
+        --danger: #f87171;
+        --danger-bg: rgba(220, 38, 38, 0.22);
+        --info-bg: rgba(37, 99, 235, 0.18);
+        --btn-bg: #1e293b;
+        --btn-hover: #293548;
+        --input-bg: #0f172a;
+        --input-border: #334155;
+        --focus-ring: #60a5fa;
+        --header-bg: linear-gradient(135deg, #0f172a, #1e3a8a);
+        --header-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+        --sidebar-bg: #0f172a;
+        --sidebar-divider: #1e293b;
+        --tab-badge-bg: #1e293b;
+        --tab-badge-text: #cbd5e1;
+        --pill-off-bg: #1e293b;
+        --pill-off-text: #94a3b8;
+        --bar-track: #1e293b;
+        --trend-idle: #334155;
+        --tip-text: #bfdbfe;
+        --cf-bg: rgba(234, 88, 12, 0.14);
+        --cf-border: rgba(251, 146, 60, 0.38);
+        --danger-box-bg: rgba(220, 38, 38, 0.16);
+        --danger-box-border: rgba(248, 113, 113, 0.38);
+        --danger-box-text: #fecaca;
+        --row-selected-bg: rgba(37, 99, 235, 0.2);
+        --row-selected-border: rgba(96, 165, 250, 0.45);
+        --link-border: rgba(96, 165, 250, 0.45);
+        --scan-rec-bg: rgba(22, 163, 74, 0.16);
+        --scan-rec-border: rgba(74, 222, 128, 0.42);
+        --scan-reason: #cbd5e1;
+        --banner-bg: linear-gradient(135deg, rgba(30, 58, 138, 0.35) 0%, rgba(20, 83, 45, 0.3) 100%);
+        --banner-border: rgba(96, 165, 250, 0.45);
+        --banner-title: #bfdbfe;
+        --banner-notes-bg: rgba(15, 23, 42, 0.72);
+        --banner-notes-border: rgba(59, 130, 246, 0.35);
+        --modal-backdrop: rgba(2, 6, 23, 0.72);
+        --modal-shadow: 0 20px 45px rgba(0, 0, 0, 0.55);
+        --log-bg: #020617;
+        --log-text: #e2e8f0;
+        --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+      }
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0b1120;
+      --card: #111827;
+      --surface-soft: #172033;
+      --border: #263348;
+      --border-strong: #364763;
+      --text: #e2e8f0;
+      --text-strong: #f8fafc;
+      --text-sub: #cbd5e1;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --success: #4ade80;
+      --success-bg: rgba(22, 163, 74, 0.22);
+      --warn: #fbbf24;
+      --warn-bg: rgba(217, 119, 6, 0.22);
+      --danger: #f87171;
+      --danger-bg: rgba(220, 38, 38, 0.22);
+      --info-bg: rgba(37, 99, 235, 0.18);
+      --btn-bg: #1e293b;
+      --btn-hover: #293548;
+      --input-bg: #0f172a;
+      --input-border: #334155;
+      --focus-ring: #60a5fa;
+      --header-bg: linear-gradient(135deg, #0f172a, #1e3a8a);
+      --header-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+      --sidebar-bg: #0f172a;
+      --sidebar-divider: #1e293b;
+      --tab-badge-bg: #1e293b;
+      --tab-badge-text: #cbd5e1;
+      --pill-off-bg: #1e293b;
+      --pill-off-text: #94a3b8;
+      --bar-track: #1e293b;
+      --trend-idle: #334155;
+      --tip-text: #bfdbfe;
+      --cf-bg: rgba(234, 88, 12, 0.14);
+      --cf-border: rgba(251, 146, 60, 0.38);
+      --danger-box-bg: rgba(220, 38, 38, 0.16);
+      --danger-box-border: rgba(248, 113, 113, 0.38);
+      --danger-box-text: #fecaca;
+      --row-selected-bg: rgba(37, 99, 235, 0.2);
+      --row-selected-border: rgba(96, 165, 250, 0.45);
+      --link-border: rgba(96, 165, 250, 0.45);
+      --scan-rec-bg: rgba(22, 163, 74, 0.16);
+      --scan-rec-border: rgba(74, 222, 128, 0.42);
+      --scan-reason: #cbd5e1;
+      --banner-bg: linear-gradient(135deg, rgba(30, 58, 138, 0.35) 0%, rgba(20, 83, 45, 0.3) 100%);
+      --banner-border: rgba(96, 165, 250, 0.45);
+      --banner-title: #bfdbfe;
+      --banner-notes-bg: rgba(15, 23, 42, 0.72);
+      --banner-notes-border: rgba(59, 130, 246, 0.35);
+      --modal-backdrop: rgba(2, 6, 23, 0.72);
+      --modal-shadow: 0 20px 45px rgba(0, 0, 0, 0.55);
+      --log-bg: #020617;
+      --log-text: #e2e8f0;
+      --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
     }
     * { box-sizing: border-box; }
     body {
@@ -34,12 +194,13 @@
       color: var(--text);
       font-size: 14px;
       line-height: 1.5;
+      transition: background-color 0.18s ease, color 0.18s ease;
     }
     header {
       position: sticky;
       top: 0;
       z-index: 40;
-      background: linear-gradient(135deg, #1e3a8a, #2563eb);
+      background: var(--header-bg);
       color: #fff;
       padding: 13px 22px;
       display: flex;
@@ -47,7 +208,15 @@
       justify-content: space-between;
       flex-wrap: wrap;
       gap: 12px;
-      box-shadow: 0 2px 10px rgba(30, 58, 138, 0.22);
+      box-shadow: var(--header-shadow);
+    }
+    header button {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.24);
+      color: #ffffff;
+    }
+    header button:hover {
+      background: rgba(255, 255, 255, 0.24);
     }
     .brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .brand-logo {
@@ -87,7 +256,7 @@
     .grid-5 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
     .portal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 12px; }
     .portal-card {
-      background: #f8fafc;
+      background: var(--surface-soft);
       border: 1px solid var(--border);
       border-radius: 9px;
       padding: 12px 14px;
@@ -97,7 +266,7 @@
       gap: 8px;
     }
     .portal-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-    .portal-name { font-weight: 700; font-size: 14px; color: #0f172a; }
+    .portal-name { font-weight: 700; font-size: 14px; color: var(--text-strong); }
     .portal-links { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
     a.link-btn {
       display: inline-block;
@@ -106,8 +275,8 @@
       font-weight: 600;
       padding: 4px 9px;
       border-radius: 6px;
-      border: 1px solid #bfdbfe;
-      background: #fff;
+      border: 1px solid var(--link-border);
+      background: var(--btn-bg);
       color: var(--primary);
       transition: all 0.15s ease;
     }
@@ -116,7 +285,7 @@
     a.link-btn.primary:hover { background: var(--primary-hover); }
 
     .stat-box {
-      background: #f8fafc;
+      background: var(--surface-soft);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 11px 13px;
@@ -127,7 +296,7 @@
       display: flex;
       align-items: center;
       gap: 8px;
-      background: #f8fafc;
+      background: var(--surface-soft);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 8px 10px;
@@ -142,7 +311,7 @@
     }
     button {
       border: 1px solid var(--border);
-      background: #fff;
+      background: var(--btn-bg);
       color: var(--text);
       padding: 6px 12px;
       border-radius: 7px;
@@ -151,13 +320,13 @@
       font-weight: 500;
       transition: all 0.15s ease;
     }
-    button:hover { background: #f1f5f9; }
+    button:hover { background: var(--btn-hover); }
     button:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
     .btn-primary:hover { background: var(--primary-hover); }
     .btn-success { background: #16a34a; color: #fff; border-color: #16a34a; }
     .btn-success:hover { background: #15803d; }
-    .btn-danger { color: var(--danger); border-color: #fecaca; }
+    .btn-danger { color: var(--danger); border-color: var(--danger-box-border); }
     .btn-danger:hover { background: var(--danger-bg); }
     .btn-sm { padding: 4px 9px; font-size: 12px; }
     .btn-group { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
@@ -168,7 +337,7 @@
       align-items: end;
       height: 76px;
       padding: 8px 6px 4px;
-      background: #f8fafc;
+      background: var(--surface-soft);
       border: 1px solid var(--border);
       border-radius: 8px;
       margin-top: 10px;
@@ -185,7 +354,7 @@
       width: 100%;
       min-height: 3px;
       border-radius: 3px 3px 0 0;
-      background: #cbd5e1;
+      background: var(--trend-idle);
       transition: height 0.2s ease;
     }
     .trend-bar.active { background: var(--primary); }
@@ -194,7 +363,7 @@
     .auto-import-results {
       max-height: 190px;
       overflow-y: auto;
-      background: #f8fafc;
+      background: var(--surface-soft);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 8px 10px;
@@ -212,7 +381,7 @@
       border-bottom: 1px solid var(--border);
       vertical-align: middle;
     }
-    th { font-size: 12px; color: var(--muted); font-weight: 600; background: #f8fafc; white-space: nowrap; }
+    th { font-size: 12px; color: var(--muted); font-weight: 600; background: var(--surface-soft); white-space: nowrap; }
     tr:last-child td { border-bottom: none; }
     .table-wrap { overflow-x: auto; }
 
@@ -227,14 +396,14 @@
     .pill-ok { background: var(--success-bg); color: var(--success); }
     .pill-warn { background: var(--warn-bg); color: var(--warn); }
     .pill-err { background: var(--danger-bg); color: var(--danger); }
-    .pill-off { background: #e2e8f0; color: #475569; }
+    .pill-off { background: var(--pill-off-bg); color: var(--pill-off-text); }
     .pill-prio { background: var(--info-bg); color: var(--primary); }
 
     .quota-wrap { min-width: 175px; }
     .quota-bar-bg {
       width: 100%;
       height: 7px;
-      background: #e2e8f0;
+      background: var(--bar-track);
       border-radius: 999px;
       overflow: hidden;
       margin: 4px 0;
@@ -247,21 +416,21 @@
     }
     .quota-bar-fill.warn { background: var(--warn); }
     .quota-bar-fill.danger { background: var(--danger); }
-    .quota-meta { font-size: 11.5px; color: #334155; display: flex; justify-content: space-between; gap: 6px; }
+    .quota-meta { font-size: 11.5px; color: var(--text-sub); display: flex; justify-content: space-between; gap: 6px; }
 
     .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
     .field { display: flex; flex-direction: column; gap: 4px; }
-    .field label { font-size: 12px; font-weight: 600; color: #334155; }
-    input[type="text"], input[type="password"], input[type="number"], select {
+    .field label { font-size: 12px; font-weight: 600; color: var(--text-sub); }
+    input[type="text"], input[type="password"], input[type="number"], select, textarea {
       padding: 8px 10px;
-      border: 1px solid #cbd5e1;
+      border: 1px solid var(--input-border);
       border-radius: 7px;
       font-size: 13px;
       width: 100%;
-      background: #fff;
+      background: var(--input-bg);
       color: var(--text);
     }
-    input:focus, select:focus { outline: 2px solid #93c5fd; border-color: var(--primary); }
+    input:focus, select:focus, textarea:focus { outline: 2px solid var(--focus-ring); border-color: var(--primary); }
     .inline-row { display: flex; gap: 6px; align-items: center; }
     .checkbox-row { display: flex; align-items: center; gap: 8px; padding-top: 6px; }
 
@@ -270,10 +439,11 @@
       overflow-y: auto;
       font-family: Consolas, "Courier New", monospace;
       font-size: 12px;
-      background: #0f172a;
-      color: #e2e8f0;
+      background: var(--log-bg);
+      color: var(--log-text);
       border-radius: 8px;
       padding: 10px 12px;
+      border: 1px solid var(--border);
     }
     .log-row {
       padding: 4px 0;
@@ -292,7 +462,7 @@
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(15, 23, 42, 0.45);
+      background: var(--modal-backdrop);
       display: none;
       align-items: center;
       justify-content: center;
@@ -301,14 +471,16 @@
     }
     .modal-backdrop.open { display: flex; }
     .modal {
-      background: #fff;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
       border-radius: 12px;
       width: 100%;
       max-width: 680px;
       max-height: 92vh;
       overflow-y: auto;
       padding: 20px 22px;
-      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
+      box-shadow: var(--modal-shadow);
     }
     .toast {
       position: fixed;
@@ -336,31 +508,31 @@
       padding: 10px 12px;
       border-radius: 6px;
       font-size: 12.5px;
-      color: #1e3a8a;
+      color: var(--tip-text);
       margin-bottom: 12px;
     }
     .cf-box {
-      background: #fff7ed;
-      border: 1px solid #fed7aa;
+      background: var(--cf-bg);
+      border: 1px solid var(--cf-border);
       border-radius: 8px;
       padding: 10px 12px;
       margin-top: 10px;
     }
     .model-picker-box {
-      background: #f8fafc;
-      border: 1px solid #cbd5e1;
+      background: var(--surface-soft);
+      border: 1px solid var(--border-strong);
       border-radius: 8px;
       padding: 10px 12px;
       margin-top: 10px;
     }
     .danger-box {
-      background: #fef2f2;
-      border: 1px solid #fecaca;
+      background: var(--danger-box-bg);
+      border: 1px solid var(--danger-box-border);
       border-left: 4px solid var(--danger);
       border-radius: 6px;
       padding: 9px 12px;
       font-size: 12.5px;
-      color: #991b1b;
+      color: var(--danger-box-text);
       margin-top: 8px;
     }
     .batch-bar {
@@ -371,15 +543,15 @@
       gap: 8px;
       padding: 8px 12px;
       margin-bottom: 10px;
-      background: #f8fafc;
+      background: var(--surface-soft);
       border: 1px solid var(--border);
       border-radius: 9px;
       font-size: 12.5px;
       transition: background 0.15s ease, border-color 0.15s ease;
     }
     .batch-bar.has-selection {
-      background: #eff6ff;
-      border-color: #bfdbfe;
+      background: var(--row-selected-bg);
+      border-color: var(--row-selected-border);
     }
     .batch-bar-left, .batch-bar-right {
       display: flex;
@@ -388,7 +560,7 @@
       gap: 6px;
     }
     tr.row-selected td {
-      background: #eff6ff;
+      background: var(--row-selected-bg);
     }
     th.col-check, td.col-check {
       width: 34px;
@@ -404,7 +576,7 @@
       vertical-align: middle;
     }
     .sub-panel {
-      background: #f8fafc;
+      background: var(--surface-soft);
       border: 1px solid var(--border);
       border-radius: 9px;
       padding: 14px 16px;
@@ -423,14 +595,14 @@
       height: calc(100vh - 58px);
       width: 218px;
       flex-shrink: 0;
-      background: #ffffff;
+      background: var(--sidebar-bg);
       border-right: 1px solid var(--border);
-      box-shadow: 2px 0 12px rgba(15, 23, 42, .04);
+      box-shadow: 2px 0 12px rgba(15, 23, 42, .06);
       display: flex;
       flex-direction: column;
       padding: 14px 10px 16px;
       gap: 6px;
-      transition: width .18s ease, padding .18s ease;
+      transition: width .18s ease, padding .18s ease, background-color .18s ease;
       z-index: 30;
       overflow-y: auto;
     }
@@ -445,7 +617,7 @@
       justify-content: space-between;
       padding: 2px 6px 10px;
       margin-bottom: 4px;
-      border-bottom: 1px solid #f1f5f9;
+      border-bottom: 1px solid var(--sidebar-divider);
       width: 100%;
     }
     .sidebar.collapsed .sidebar-top {
@@ -456,7 +628,7 @@
       font-size: 11.5px;
       font-weight: 700;
       letter-spacing: .04em;
-      color: #94a3b8;
+      color: var(--muted);
       white-space: nowrap;
       overflow: hidden;
     }
@@ -466,9 +638,9 @@
       height: 32px;
       padding: 0;
       border-radius: 8px;
-      border: 1px solid #e2e8f0;
-      background: #f8fafc;
-      color: #334155;
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--text-sub);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -476,7 +648,7 @@
       transition: all .15s ease;
       flex-shrink: 0;
     }
-    .sidebar-toggle-btn:hover { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+    .sidebar-toggle-btn:hover { background: var(--info-bg); color: var(--primary); border-color: var(--link-border); }
     .nav-list {
       display: flex;
       flex-direction: column;
@@ -493,7 +665,7 @@
       border-radius: 12px;
       border: 1px solid transparent;
       background: transparent;
-      color: #334155;
+      color: var(--text-sub);
       font-weight: 600;
       font-size: 13.5px;
       cursor: pointer;
@@ -501,8 +673,8 @@
       text-align: left;
     }
     .tab-btn:hover {
-      background: #f1f5f9;
-      color: #0f172a;
+      background: var(--btn-hover);
+      color: var(--text-strong);
     }
     .tab-btn.active {
       background: linear-gradient(135deg, #2563eb, #1d4ed8);
@@ -535,7 +707,7 @@
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      border: 1.5px solid #ffffff;
+      border: 1.5px solid var(--sidebar-bg);
       background: #16a34a;
     }
     .nav-dot.warn { background: #f59e0b; }
@@ -554,12 +726,12 @@
       border-radius: 999px;
       font-size: 11px;
       font-weight: 700;
-      background: #e2e8f0;
-      color: #334155;
+      background: var(--tab-badge-bg);
+      color: var(--tab-badge-text);
       flex-shrink: 0;
     }
     .tab-btn.active .tab-badge { background: rgba(255,255,255,.22); color: #ffffff; }
-    .tab-badge.err { background: #fee2e2; color: #b91c1c; }
+    .tab-badge.err { background: var(--danger-bg); color: var(--danger); }
     .tab-btn.active .tab-badge.err { background: #ef4444; color: #ffffff; }
     .sidebar.collapsed .tab-btn {
       width: 48px;
@@ -574,9 +746,9 @@
     .sidebar-foot {
       margin-top: auto;
       padding-top: 10px;
-      border-top: 1px solid #f1f5f9;
+      border-top: 1px solid var(--sidebar-divider);
       font-size: 11px;
-      color: #94a3b8;
+      color: var(--muted);
       text-align: center;
       white-space: nowrap;
       overflow: hidden;
@@ -599,13 +771,74 @@
       .app-content { padding: 14px 12px 36px; }
     }
     .stat-box.clickable { cursor: pointer; transition: border-color .15s ease, transform .12s ease; }
-    .stat-box.clickable:hover { border-color: #93c5fd; transform: translateY(-1px); }
+    .stat-box.clickable:hover { border-color: var(--focus-ring); transform: translateY(-1px); }
+    .privacy-danger-banner {
+      background: linear-gradient(135deg, #b91c1c 0%, #dc2626 55%, #991b1b 100%);
+      color: #ffffff;
+      border: 2px solid #f87171;
+      border-radius: 12px;
+      padding: 14px 18px;
+      margin-bottom: 16px;
+      box-shadow: 0 6px 20px rgba(220, 38, 38, 0.28);
+    }
+    .privacy-danger-banner-title {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .privacy-danger-banner-body {
+      font-size: 13px;
+      line-height: 1.6;
+      color: #fef2f2;
+    }
+    .privacy-danger-banner-body b { color: #ffffff; text-decoration: underline; text-underline-offset: 2px; }
+    .privacy-danger-banner .btn-light-outline {
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      border-radius: 7px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .privacy-danger-banner .btn-light-outline:hover { background: rgba(255, 255, 255, 0.28); }
+    .calc-summary-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      margin-bottom: 12px;
+      font-size: 13px;
+    }
+    .paid-price-main { font-weight: 700; font-size: 13.5px; color: var(--text); }
+    .paid-price-sub { font-size: 11.5px; color: var(--muted); }
+    .paid-tag-safe {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--ok-soft, rgba(16,185,129,0.14));
+      color: var(--ok, #10b981);
+      border: 1px solid rgba(16,185,129,0.3);
+    }
     .scan-account-card {
       border: 1px solid var(--border);
       border-radius: 9px;
       padding: 12px 14px;
       margin-bottom: 10px;
-      background: #f8fafc;
+      background: var(--surface-soft);
     }
     .scan-row {
       display: flex;
@@ -614,24 +847,24 @@
       gap: 8px;
       padding: 7px 10px;
       border-radius: 7px;
-      background: #ffffff;
-      border: 1px solid #e2e8f0;
+      background: var(--card);
+      border: 1px solid var(--border);
       margin-top: 6px;
       font-size: 12.5px;
       flex-wrap: wrap;
     }
     .scan-row.rec {
-      background: #f0fdf4;
-      border-color: #86efac;
+      background: var(--scan-rec-bg);
+      border-color: var(--scan-rec-border);
     }
     .scan-row.skip {
-      background: #f8fafc;
-      border-color: #e2e8f0;
+      background: var(--surface-soft);
+      border-color: var(--border);
       opacity: 0.85;
     }
     .scan-reason {
       font-size: 11.5px;
-      color: #475569;
+      color: var(--scan-reason);
       margin-top: 2px;
       line-height: 1.4;
     }
@@ -641,11 +874,31 @@
     .scan-skip-details summary {
       cursor: pointer;
       font-size: 12px;
-      color: #64748b;
+      color: var(--muted);
       user-select: none;
       padding: 3px 0;
     }
-    .scan-skip-details summary:hover { color: #334155; }
+    .scan-skip-details summary:hover { color: var(--text); }
+    .update-banner {
+      border: 1px solid var(--banner-border);
+      background: var(--banner-bg);
+    }
+    .update-banner-title {
+      font-weight: 700;
+      font-size: 14.5px;
+      color: var(--banner-title);
+    }
+    .update-banner-notes {
+      margin: 8px 0 0;
+      padding: 8px 10px;
+      background: var(--banner-notes-bg);
+      border: 1px solid var(--banner-notes-border);
+      border-radius: 6px;
+      font-size: 12px;
+      white-space: pre-wrap;
+      max-height: 130px;
+      overflow: auto;
+      color: var(--text);
     }
   </style>
 </head>
@@ -667,9 +920,10 @@
         <path d="M36 10 L17 35 H31 L27 54 L47 29 H33 Z" fill="#ffffff" />
       </svg>
       <h1>Free AI Gateway</h1>
-      <span class="badge-header" id="verBadge">v1.6.2 · 仅本机 127.0.0.1</span>
+      <span class="badge-header" id="verBadge">v1.6.3 · 仅本机 127.0.0.1</span>
     </div>
     <div class="btn-group">
+      <button id="themeToggleBtn" class="btn-sm" title="点击切换外观主题：跟随系统 / 浅色 / 深色">🌗 跟随系统</button>
       <button id="checkUpdateBtn" class="btn-sm">🔄 检查更新</button>
       <button id="openBackupModalBtn" class="btn-sm">导入 / 导出配置</button>
       <button id="refreshBtn" class="btn-sm">刷新状态</button>
@@ -723,6 +977,12 @@
           </span>
           <span class="nav-label">调度与保护设置</span>
         </button>
+        <button type="button" class="tab-btn" data-tab="paid" title="付费大厂与算账">
+          <span class="nav-icon-wrap">
+            <svg class="nav-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M14.8 9.2c-.5-1-1.5-1.5-2.8-1.5-1.6 0-2.7.8-2.7 2 0 1.2 1 1.7 2.8 2.1 1.9.4 2.9 1 2.9 2.3 0 1.3-1.2 2.2-3 2.2-1.5 0-2.6-.6-3.1-1.7M12 6.5v11"></path></svg>
+          </span>
+          <span class="nav-label">付费大厂与算账</span>
+        </button>
         <button type="button" class="tab-btn" data-tab="logs" title="运行日志与排障">
           <span class="nav-icon-wrap">
             <svg class="nav-icon" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><polyline points="14 3 14 8 19 8"></polyline><line x1="9" y1="13" x2="15" y2="13"></line><line x1="9" y1="17" x2="13" y2="17"></line></svg>
@@ -737,12 +997,12 @@
 
     <div class="app-content">
     <!-- 自动更新提醒横幅（仅发现新版本或更新进行中时展示） -->
-    <section id="updateBanner" class="card hidden" style="border:1px solid #93c5fd; background:linear-gradient(135deg,#eff6ff 0%,#f0fdf4 100%);">
+    <section id="updateBanner" class="card update-banner hidden">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
         <div style="flex:1; min-width:240px;">
-          <div style="font-weight:700; font-size:14.5px; color:#1e3a8a;" id="updateBannerTitle">发现新版本</div>
-          <div class="muted" id="updateBannerMsg" style="margin-top:3px; color:#334155;"></div>
-          <pre id="updateBannerNotes" class="hidden" style="margin:8px 0 0; padding:8px 10px; background:rgba(255,255,255,.78); border:1px solid #dbeafe; border-radius:6px; font-size:12px; white-space:pre-wrap; max-height:130px; overflow:auto; color:#1e293b;"></pre>
+          <div class="update-banner-title" id="updateBannerTitle">发现新版本</div>
+          <div class="muted" id="updateBannerMsg" style="margin-top:3px;"></div>
+          <pre id="updateBannerNotes" class="update-banner-notes hidden"></pre>
           <div id="updateProgressWrap" class="hidden" style="margin-top:8px;">
             <div class="quota-bar-bg" style="height:8px;"><div id="updateProgressFill" class="quota-bar-fill" style="width:0%;"></div></div>
           </div>
@@ -757,6 +1017,21 @@
 
     <!-- 分页 1：概览与接入 -->
     <div id="tab-overview" class="tab-panel">
+    <!-- 大红色免费 API 隐私与模型训练风险警示横幅（首页常驻醒目提醒） -->
+    <section id="privacyAlertBanner" class="privacy-danger-banner" role="alert">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
+        <div style="flex:1; min-width:260px;">
+          <div class="privacy-danger-banner-title">🚨 重要隐私与安全警示（使用免费 API Key 必读）</div>
+          <div class="privacy-danger-banner-body">
+            本软件聚合的各平台<b>免费 API Key</b> 会记录聊天记录与输入内容用于模型训练或人工审核。所以<b>严禁</b>使用本软件发送个人身份隐私或任何敏感私密内容！<b>因使用本软件的免费接口传输隐私信息导致的数据泄露或一切后果均由使用者自行承担</b>。如需严格保密，请切换到大厂付费 API（相对比较安全）或纯本地离线模型。
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button type="button" id="privacyGoPaidBtn" class="btn-light-outline">💰 查看大厂付费接口与花销测算 →</button>
+        </div>
+      </div>
+    </section>
+
     <!-- 1. 快速接入与总览 -->
     <section class="card">
       <div class="card-header">
@@ -869,7 +1144,7 @@
         <div class="btn-group">
           <button id="openAutoImportBtn" class="btn-primary btn-sm">✨ 粘贴 Key 智能识别 / 批量导入</button>
           <button id="openGoogleBundleBtn" class="btn-success btn-sm">⚡ Google 6 模型</button>
-          <button id="openNvidiaBundleBtn" class="btn-success btn-sm">⚡ NVIDIA 3 模型</button>
+          <button id="openNvidiaBundleBtn" class="btn-success btn-sm">⚡ NVIDIA 2 旗舰</button>
           <button id="openModelScanBtn" class="btn-sm">🔍 扫描模型下架/新增</button>
           <button id="addChannelBtn" class="btn-sm">+ 手动添加</button>
         </div>
@@ -881,13 +1156,15 @@
 
       <div id="channelBatchBar" class="batch-bar">
         <div class="batch-bar-left">
-          <span id="batchSelectSummary" class="muted">勾选左侧复选框可批量删除（支持 Shift 连选）</span>
+          <span id="batchSelectSummary" class="muted">勾选左侧复选框可批量停用/启用或删除（支持 Shift 连选）</span>
           <button id="selectSameKeyChannelsBtn" class="btn-sm" title="先勾选任意 1 条渠道，再点此按钮可一次性全选同平台共享同一把 Key 的全部模型">🎯 选中同 Key 全部</button>
           <button id="selectInvalidChannelsBtn" class="btn-sm" title="一键勾选所有报 401/403/404 或 Key 失效的渠道">🔴 选中失效 Key</button>
           <button id="selectEmptyKeyChannelsBtn" class="btn-sm" title="一键勾选未填写 Key 或未填 Account ID 的待配置渠道">选中未填 Key</button>
           <button id="clearSelectedChannelsBtn" class="btn-sm hidden">取消选择</button>
         </div>
-        <div class="batch-bar-right">
+        <div class="batch-bar-right" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <button id="batchDisableChannelsBtn" class="btn-sm" disabled>⏸️ 批量停用 (0)</button>
+          <button id="batchEnableChannelsBtn" class="btn-sm" disabled>▶️ 批量启用 (0)</button>
           <button id="batchDeleteChannelsBtn" class="btn-sm btn-danger" disabled>🗑️ 批量删除已选 (0)</button>
         </div>
       </div>
@@ -995,6 +1272,16 @@
           <input type="number" id="sPeakShedRatio" min="0" max="80" step="5" />
           <span class="muted">例如填 50 表示高峰期约一半走 P2 备用、一半继续走 Google，均自动兜底</span>
         </div>
+        <div class="field">
+          <label for="sMinUserTurnsBeforeLink">防提前发链接硬门禁（0 = 关闭，推荐 3~4）</label>
+          <input type="number" id="sMinUserTurnsBeforeLink" min="0" max="20" />
+          <span class="muted">客户至少回复 N 轮后才允许回复中包含链接，防止模型首轮跳步直接发群链接（0 为不限制）</span>
+        </div>
+        <div class="field">
+          <label for="sCacheStickySeconds">云端前缀缓存友好微粘性（秒，默认 60，0 = 标准轮询）</label>
+          <input type="number" id="sCacheStickySeconds" min="0" max="300" step="10" />
+          <span class="muted">推荐填 60 秒：同一时段连续请求优先命中刚成功的同一快渠道，提升 Google/NVIDIA 隐式提示词缓存复用</span>
+        </div>
       </div>
 
       <div style="display:flex; flex-direction:column; gap:8px; margin-top:14px;">
@@ -1012,7 +1299,7 @@
         </label>
         <label class="checkbox-row">
           <input type="checkbox" id="sContextGuard" />
-          <span>开启防重聊与严守流程强化（发往上游前自动在系统指令尾部追加中性防失忆自检锚点，避免重聊旧话题和跳步，推荐开启）</span>
+          <span>开启防重聊、防跨轮复读与严守流程强化（追加流程自检锚点，并硬拦截与最近 3 轮照搬复读或无故重发同链接的回复，推荐开启）</span>
         </label>
         <label class="checkbox-row">
           <input type="checkbox" id="sStripReasoning" />
@@ -1020,11 +1307,11 @@
         </label>
         <label class="checkbox-row">
           <input type="checkbox" id="sDisableThinking" />
-          <span>关闭混合推理模型深度思考并过滤思考泄漏 / 死循环（NVIDIA Nemotron 3/3.5 自动切回标准对话模式，流式与非流式清除 <code>reasoning</code> / <code>&lt;think&gt;</code>，异常自动切渠道，强烈推荐开启）</span>
+          <span>关闭混合推理模型深度思考并优化 Google 思考开销（NVIDIA Nemotron 关闭思考、Google 3.1 Lite/正代自动调低思考档位提速，流式与非流式剥离 <code>&lt;think&gt;</code> 与隐形 HTML，强烈推荐开启）</span>
         </label>
         <label class="checkbox-row">
           <input type="checkbox" id="sPreventBilingual" />
-          <span>全球多语种防中外文混发保护（JSON 感知：自动放行 <code>_tag</code> 等内部中文标签字段；若外语正文混入中文翻译或漏出 <code>&lt;中文标签&gt;</code> 则自动切渠道重试或清洗，推荐开启）</span>
+          <span>全球多语种防中外文混发保护（JSON 感知放行 <code>_tag</code>，无条件剥离 <code>&lt;span style="display:none"&gt;</code> 隐形标签与注释，拦截混发中文翻译与流程内部备注，推荐开启）</span>
         </label>
         <label class="checkbox-row">
           <input type="checkbox" id="sEnableLocalLog" />
@@ -1053,7 +1340,70 @@
     </section>
     </div>
 
-    <!-- 分页 4：运行日志与排障 -->
+    <!-- 分页 4：一线大厂付费接口与花销实时计算器 -->
+    <div id="tab-paid" class="tab-panel hidden">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">💰 一线大厂官方付费接口 & 日/月花销预估计算器</h2>
+            <div class="muted">仅收录全球一线大厂官方付费 API（Google、OpenAI、Mistral 欧洲官方），默认不将你的 API 数据用于训练、并发高、不轻易 429。输入你的提示词字数与日回复量即可实时算清花销。</div>
+          </div>
+          <span class="paid-tag-safe">🔒 付费层默认不训练</span>
+        </div>
+
+        <div class="form-grid" style="margin-bottom: 12px;">
+          <div class="field">
+            <label for="calcPromptChars">系统提示词字数（字符/字数）</label>
+            <input type="number" id="calcPromptChars" min="0" max="500000" step="500" value="15000" />
+            <span class="muted">例如 15000 字长提示词，自动按语言估算 Token 并附加约 1500 Token 平均聊天历史</span>
+          </div>
+          <div class="field">
+            <label for="calcDailyReplies">每天预计回复消息条数</label>
+            <input type="number" id="calcDailyReplies" min="1" max="1000000" step="50" value="1000" />
+            <span class="muted">例如每天回复 1000 条客户消息，系统自动折算每日与每月（30天）账单</span>
+          </div>
+          <div class="field">
+            <label for="calcPromptLang">提示词主要语言（用于精准换算 Token）</label>
+            <select id="calcPromptLang">
+              <option value="mixed">中英/多语混合（约 1 字 ≈ 0.75 Token，推荐）</option>
+              <option value="zh">纯中文为主（约 1 汉字 ≈ 1.15 Token）</option>
+              <option value="en">纯英文/拉丁语为主（约 4 字符 ≈ 1 Token）</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="calcUsdCny">美元兑人民币参考汇率</label>
+            <input type="number" id="calcUsdCny" min="1" max="20" step="0.05" value="7.25" />
+            <label class="checkbox-row" style="margin-top:6px;">
+              <input type="checkbox" id="calcUseCache" checked />
+              <span>⚡ 计入云端前缀缓存折扣（配合 60s 微粘性，长提示词输入可省 50%～90%）</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="calcTokenSummary" class="calc-summary-bar"></div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>一线大厂 / 模型</th>
+                <th>隐私与特点</th>
+                <th>官方参考单价（$/百万 Token）</th>
+                <th>预计每天花销</th>
+                <th>预计每月（30天）花销</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="paidCalcTbody"></tbody>
+          </table>
+        </div>
+        <div class="muted" style="margin-top:10px; font-size:12px;">
+          注：以上单价基于 2026 年底各官方公开标价测算（默认单条回复输出按 150 Token、平均附带 1500 Token 历史上下文估算，开启缓存按 80% 提示词前缀命中估算），实际账单以各平台官方控制台为准。点击「➕ 一键接入」即可填入付费官方 Key 直接使用（自动设为无本地日限额）。
+        </div>
+      </section>
+    </div>
+
+    <!-- 分页 5：运行日志与排障 -->
     <div id="tab-logs" class="tab-panel hidden">
     <!-- 5. 实时日志与本地持久化复盘记录 -->
     <section class="card">
@@ -1072,9 +1422,21 @@
             <input type="checkbox" id="quickLocalLogToggle" />
             <span>本地保存日志</span>
           </label>
+          <label class="checkbox-row" style="font-size:12.5px;">
+            <input type="checkbox" id="diagUseAiToggle" />
+            <span>🤖 附带池内 AI 总结</span>
+          </label>
+          <button id="diagnoseLogsBtn" class="btn-sm btn-primary">🩺 一键诊断报错</button>
           <button id="exportLogsBtn" class="btn-sm">📥 导出日志</button>
           <button id="clearLogsBtn" class="btn-sm btn-danger">🗑️ 清理日志</button>
         </div>
+      </div>
+      <div id="diagPanel" class="sub-panel hidden" style="margin-bottom:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <div style="font-weight:700; font-size:13.5px;" id="diagTitle">🩺 排障诊断报告（100% 本机离线规则引擎）</div>
+          <button id="closeDiagBtn" class="btn-sm">收起</button>
+        </div>
+        <div id="diagBody" style="display:flex; flex-direction:column; gap:8px;"></div>
       </div>
       <div class="log-list" id="logList" style="max-height: 540px;"></div>
     </section>
@@ -1263,16 +1625,16 @@
     </div>
   </div>
 
-  <!-- 一键导入 NVIDIA 精选 3 模型弹窗 -->
+  <!-- 一键导入 NVIDIA 精选 2 旗舰模型弹窗 -->
   <div id="nvidiaBundleModal" class="modal-backdrop">
     <div class="modal" style="max-width: 560px;">
       <div class="card-header">
-        <h3 class="card-title">⚡ 一键导入 NVIDIA NIM 精选 3 模型（P2 极速接力谷歌）</h3>
+        <h3 class="card-title">⚡ 一键导入 NVIDIA NIM 精选 2 旗舰模型（P2 极速接力谷歌）</h3>
         <button id="closeNvidiaModalBtn" class="btn-sm">关闭</button>
       </div>
       <div class="tip-box">
-        粘贴 <b>1 个</b> NVIDIA NIM API Key（<code>nvapi-...</code>），一键建好 3 条实测 2.9~3.9 秒秒回的欧美 1M 上下文高速模型（<b>全设 P2 接力 P1 谷歌、已剔除 90s 超时的 Mistral 1T 与慢速 Inkling，并自动关闭深度思考</b>）：<br />
-        • <b>P2 高速接力</b>：<code>nemotron-3-ultra-550b-a55b</code>（实测 2.9s / 100%稳定）、<code>nemotron-3.5-super-vl-120b-a12b</code>（实测 3.9s / 98.5%稳定）、<code>nemotron-3.5-lightning-30b-a3b</code>（30B 轻量极速）
+        粘贴 <b>1 个</b> NVIDIA NIM API Key（<code>nvapi-...</code>），一键建好 2 条实测 2.9~3.9 秒秒回的欧美 1M 上下文超大参数旗舰（<b>全设 P2 接力 P1 谷歌；已剔除 90s 超时的 Mistral 1T、慢速 Inkling 及仅 3B 激活长对话易复读的 Lightning 小模型，并自动关闭深度思考</b>）：<br />
+        • <b>P2 旗舰接力</b>：<code>nemotron-3-ultra-550b-a55b</code>（55B 激活 · 实测 2.9s / 100%稳定）、<code>nemotron-3.5-super-vl-120b-a12b</code>（12B 激活 · 实测 3.9s / 98.5%稳定）
       </div>
       <div class="portal-links" style="margin-bottom: 12px;">
         <a class="link-btn primary" href="https://build.nvidia.com/explore/discover" target="_blank" rel="noopener noreferrer">🔑 去申请 NVIDIA 免费 Key</a>
@@ -1294,7 +1656,7 @@
       </div>
       <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
         <button id="cancelNvidiaModalBtn">取消</button>
-        <button id="confirmNvidiaBundleBtn" class="btn-success">立即一键导入精选 3 模型</button>
+        <button id="confirmNvidiaBundleBtn" class="btn-success">立即一键导入精选 2 旗舰</button>
       </div>
     </div>
   </div>
@@ -1318,7 +1680,7 @@
       </div>
       <label class="checkbox-row" style="margin-bottom: 8px;">
         <input type="checkbox" id="autoImportExpandCheck" checked />
-        <span>识别到 Google / NVIDIA 时自动展开为推荐多模型组合（Google 6 模型 P1 优先 · NVIDIA 精选 3 模型 P2 接力）</span>
+        <span>识别到 Google / NVIDIA 时自动展开为推荐多模型组合（Google 6 模型 P1 优先 · NVIDIA 精选 2 旗舰 P2 接力）</span>
       </label>
       <label class="checkbox-row" style="margin-bottom: 10px;">
         <input type="checkbox" id="autoImportProbeCheck" />
@@ -1418,6 +1780,38 @@
       let lastClickedChannelId = "";
 
       const $ = (id) => document.getElementById(id);
+
+      // 跟随系统深色/浅色主题（默认跟随系统，支持一键循环切换：跟随系统 -> 浅色 -> 深色）
+      const THEME_MODES = ["system", "light", "dark"];
+      const THEME_LABELS = { system: "🌗 跟随系统", light: "☀️ 浅色", dark: "🌙 深色" };
+      let currentThemeMode = "system";
+      function applyThemeMode(mode, persist) {
+        const m = THEME_MODES.includes(mode) ? mode : "system";
+        currentThemeMode = m;
+        const rootEl = document.documentElement;
+        if (m === "system") {
+          rootEl.removeAttribute("data-theme");
+        } else {
+          rootEl.setAttribute("data-theme", m);
+        }
+        const btn = $("themeToggleBtn");
+        if (btn) btn.textContent = THEME_LABELS[m];
+        if (persist) {
+          try { localStorage.setItem("fgw_theme_mode", m); } catch (_) {}
+        }
+      }
+      try {
+        applyThemeMode(localStorage.getItem("fgw_theme_mode") || "system", false);
+      } catch (_) {
+        applyThemeMode("system", false);
+      }
+      if ($("themeToggleBtn")) {
+        $("themeToggleBtn").onclick = () => {
+          const nextMode = THEME_MODES[(THEME_MODES.indexOf(currentThemeMode) + 1) % THEME_MODES.length];
+          applyThemeMode(nextMode, true);
+          showToast("界面外观已切换为：" + THEME_LABELS[nextMode], "ok");
+        };
+      }
 
       function showToast(msg, type) {
         const el = $("toast");
@@ -1717,6 +2111,8 @@
           $("sProxyRemoteDns").checked = !!st.proxy_remote_dns;
           $("sAutoCheckUpdate").checked = (st.auto_check_update !== undefined) ? !!st.auto_check_update : true;
           $("sContextGuard").checked = (st.enable_context_guard !== undefined) ? !!st.enable_context_guard : true;
+          $("sMinUserTurnsBeforeLink").value = (st.min_user_turns_before_link !== undefined && st.min_user_turns_before_link !== null) ? st.min_user_turns_before_link : 0;
+          $("sCacheStickySeconds").value = (st.cache_sticky_seconds !== undefined && st.cache_sticky_seconds !== null) ? st.cache_sticky_seconds : 60;
           $("sStripReasoning").checked = (st.strip_reasoning_effort !== undefined) ? !!st.strip_reasoning_effort : true;
           $("sDisableThinking").checked = (st.disable_thinking !== undefined) ? !!st.disable_thinking : true;
           $("sPreventBilingual").checked = (st.prevent_bilingual_leak !== undefined) ? !!st.prevent_bilingual_leak : true;
@@ -1766,6 +2162,8 @@
         const bar = $("channelBatchBar");
         const summary = $("batchSelectSummary");
         const delBtn = $("batchDeleteChannelsBtn");
+        const disBtn = $("batchDisableChannelsBtn");
+        const enaBtn = $("batchEnableChannelsBtn");
         const clrBtn = $("clearSelectedChannelsBtn");
         const allCb = $("selectAllChannelsCb");
 
@@ -1773,10 +2171,18 @@
         if (summary) {
           summary.textContent = count > 0
             ? ("已选中 " + count + " / " + total + " 条渠道")
-            : "勾选左侧复选框可批量删除（支持 Shift 连选）";
+            : "勾选左侧复选框可批量停用/启用或删除（支持 Shift 连选）";
           summary.className = count > 0 ? "" : "muted";
           summary.style.fontWeight = count > 0 ? "600" : "";
-          summary.style.color = count > 0 ? "#1d4ed8" : "";
+          summary.style.color = count > 0 ? "var(--primary)" : "";
+        }
+        if (disBtn) {
+          disBtn.disabled = count === 0;
+          disBtn.textContent = "⏸️ 批量停用 (" + count + ")";
+        }
+        if (enaBtn) {
+          enaBtn.disabled = count === 0;
+          enaBtn.textContent = "▶️ 批量启用 (" + count + ")";
         }
         if (delBtn) {
           delBtn.disabled = count === 0;
@@ -1875,7 +2281,7 @@
             subLink.target = "_blank";
             subLink.rel = "noopener noreferrer";
             subLink.style.fontSize = "11.5px";
-            subLink.style.color = "#2563eb";
+            subLink.style.color = "var(--primary)";
             subLink.style.textDecoration = "none";
             subLink.textContent = "↗ " + portal.quota_label;
             tdInfo.appendChild(subLink);
@@ -3130,7 +3536,7 @@
         $("updateBanner").classList.add("hidden");
       };
 
-      for (const id of ["sMaxHist", "sMaxTemp", "sRoutingMode", "sPeakShedEnabled", "sPeakShedMode", "sPeakShedRatio", "sProxyRemoteDns", "sAutoCheckUpdate", "sContextGuard", "sStripReasoning", "sDisableThinking", "sPreventBilingual", "sEnableLocalLog", "sAutoRetest", "sEncryptDpapi", "sLogRetentionDays", "sProxy", "sTimeout", "sCd429", "sCdAuth", "sMaxRetry", "sRequireKey"]) {
+      for (const id of ["sMaxHist", "sMaxTemp", "sRoutingMode", "sPeakShedEnabled", "sPeakShedMode", "sPeakShedRatio", "sMinUserTurnsBeforeLink", "sCacheStickySeconds", "sProxyRemoteDns", "sAutoCheckUpdate", "sContextGuard", "sStripReasoning", "sDisableThinking", "sPreventBilingual", "sEnableLocalLog", "sAutoRetest", "sEncryptDpapi", "sLogRetentionDays", "sProxy", "sTimeout", "sCd429", "sCdAuth", "sMaxRetry", "sRequireKey"]) {
         $(id).addEventListener("input", () => { settingsDirty = true; });
         $(id).addEventListener("change", () => { settingsDirty = true; });
       }
@@ -3168,6 +3574,85 @@
           showToast("清理日志失败: " + e.message, "err");
         } finally {
           $("clearLogsBtn").disabled = false;
+        }
+      };
+
+      $("closeDiagBtn").onclick = () => {
+        $("diagPanel").classList.add("hidden");
+      };
+
+      $("diagnoseLogsBtn").onclick = async () => {
+        const useAi = $("diagUseAiToggle") ? $("diagUseAiToggle").checked : false;
+        $("diagnoseLogsBtn").disabled = true;
+        $("diagnoseLogsBtn").textContent = useAi ? "诊断中(含AI)..." : "诊断中...";
+        try {
+          const r = await apiFetch("/api/admin/logs/diagnose", {
+            method: "POST",
+            body: JSON.stringify({ use_ai: useAi }),
+          });
+          $("diagPanel").classList.remove("hidden");
+          $("diagTitle").textContent = "🩺 排障诊断报告（" + (r.diagnosed_at || "") + " · 已分析 " + (r.checked_logs || 0) + " 条日志" + (r.ai_used ? (" · 🤖 " + r.ai_model) : " · 100% 本机离线") + "）";
+          const body = $("diagBody");
+          body.textContent = "";
+          if (r.ai_summary) {
+            const aiBox = document.createElement("div");
+            aiBox.className = "tip-box";
+            aiBox.style.marginBottom = "0";
+            const aiHdr = document.createElement("div");
+            aiHdr.style.fontWeight = "700";
+            aiHdr.style.marginBottom = "4px";
+            aiHdr.textContent = "🤖 池内健康 AI 复盘结论（" + (r.ai_model || "在线 AI") + "）：";
+            const aiTxt = document.createElement("div");
+            aiTxt.style.whiteSpace = "pre-wrap";
+            aiTxt.textContent = r.ai_summary;
+            aiBox.appendChild(aiHdr);
+            aiBox.appendChild(aiTxt);
+            body.appendChild(aiBox);
+          } else if (r.ai_note) {
+            const note = document.createElement("div");
+            note.className = "muted";
+            note.textContent = "ℹ️ " + r.ai_note;
+            body.appendChild(note);
+          }
+          for (const item of (r.findings || [])) {
+            const row = document.createElement("div");
+            row.className = "scan-row";
+            row.style.flexDirection = "column";
+            row.style.alignItems = "flex-start";
+            row.style.marginTop = "0";
+            const top = document.createElement("div");
+            top.style.display = "flex";
+            top.style.alignItems = "center";
+            top.style.gap = "8px";
+            top.style.flexWrap = "wrap";
+            const sev = item.severity || "info";
+            top.appendChild(makePill(sev === "error" ? "严重" : (sev === "warning" ? "注意" : "正常/提示"), sev === "error" ? "pill-err" : (sev === "warning" ? "pill-warn" : "pill-ok")));
+            const tSpan = document.createElement("span");
+            tSpan.style.fontWeight = "700";
+            tSpan.textContent = item.title || "";
+            top.appendChild(tSpan);
+            row.appendChild(top);
+            if (item.detail) {
+              const dDiv = document.createElement("div");
+              dDiv.className = "muted";
+              dDiv.textContent = item.detail;
+              row.appendChild(dDiv);
+            }
+            if (item.action) {
+              const aDiv = document.createElement("div");
+              aDiv.style.fontSize = "12.5px";
+              aDiv.style.color = "var(--primary)";
+              aDiv.textContent = "👉 建议操作：" + item.action;
+              row.appendChild(aDiv);
+            }
+            body.appendChild(row);
+          }
+          showToast("排障诊断完成（发现 " + (r.findings || []).length + " 项结论）", "ok");
+        } catch (e) {
+          showToast("诊断失败: " + e.message, "err");
+        } finally {
+          $("diagnoseLogsBtn").disabled = false;
+          $("diagnoseLogsBtn").textContent = "🩺 一键诊断报错";
         }
       };
 
@@ -3228,6 +3713,8 @@
           proxy_remote_dns: $("sProxyRemoteDns").checked,
           auto_check_update: $("sAutoCheckUpdate").checked,
           enable_context_guard: $("sContextGuard").checked,
+          min_user_turns_before_link: Math.max(0, Math.min(20, Number($("sMinUserTurnsBeforeLink").value) || 0)),
+          cache_sticky_seconds: Math.max(0, Math.min(300, Number($("sCacheStickySeconds").value) || 0)),
           strip_reasoning_effort: $("sStripReasoning").checked,
           disable_thinking: $("sDisableThinking").checked,
           prevent_bilingual_leak: $("sPreventBilingual").checked,
@@ -3283,7 +3770,7 @@
       } catch (_) {}
 
       // 分页导航切换（记忆当前页，清爽零拥挤）
-      const TAB_IDS = ["overview", "channels", "settings", "logs"];
+      const TAB_IDS = ["overview", "channels", "settings", "paid", "logs"];
       function switchTab(tabName) {
         const target = TAB_IDS.includes(tabName) ? tabName : "overview";
         for (const t of TAB_IDS) {
@@ -3293,11 +3780,231 @@
         document.querySelectorAll("#mainTabNav .tab-btn").forEach((btn) => {
           btn.classList.toggle("active", btn.dataset.tab === target);
         });
+        if (target === "paid") renderPaidCostCalculator();
         try { sessionStorage.setItem("fgw_active_tab", target); } catch (_) {}
       }
       document.querySelectorAll("#mainTabNav .tab-btn").forEach((btn) => {
         btn.onclick = () => switchTab(btn.dataset.tab);
       });
+      $("privacyGoPaidBtn").onclick = () => switchTab("paid");
+
+      // 一线大厂官方付费模型清单与日/月花销实时计算器（仅欧美一线大厂，拒绝小公司）
+      const PAID_BIGTECH_MODELS = [
+        {
+          vendor: "Mistral AI (欧洲官方)",
+          model: "mistral-small-latest",
+          displayName: "Mistral Small 付费版 [付费·不训练]",
+          baseUrl: "https://api.mistral.ai/v1",
+          inPrice: 0.15,
+          cachePrice: 0.015,
+          outPrice: 0.60,
+          note: "欧盟 GDPR 合规 · 性价比极高 · 响应快",
+        },
+        {
+          vendor: "OpenAI 官方",
+          model: "gpt-4o-mini",
+          displayName: "OpenAI GPT-4o mini [付费·不训练]",
+          baseUrl: "https://api.openai.com/v1",
+          inPrice: 0.15,
+          cachePrice: 0.075,
+          outPrice: 0.60,
+          note: "稳定老牌主力 · API 默认不训练",
+        },
+        {
+          vendor: "Google Gemini 付费版",
+          model: "gemini-3.1-flash-lite",
+          displayName: "Google Gemini 3.1 Flash Lite [付费·不训练]",
+          baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+          inPrice: 0.25,
+          cachePrice: 0.025,
+          outPrice: 1.50,
+          note: "90% 前缀缓存折扣 · 极速小语种强",
+        },
+        {
+          vendor: "OpenAI 官方",
+          model: "gpt-5-mini",
+          displayName: "OpenAI GPT-5 mini [付费·不训练]",
+          baseUrl: "https://api.openai.com/v1",
+          inPrice: 0.25,
+          cachePrice: 0.025,
+          outPrice: 2.00,
+          note: "新一代高智商轻量主力 · 90% 缓存省钱",
+        },
+        {
+          vendor: "Google Gemini 付费版",
+          model: "gemini-3.5-flash-lite",
+          displayName: "Google Gemini 3.5 Flash Lite [付费·不训练]",
+          baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+          inPrice: 0.30,
+          cachePrice: 0.03,
+          outPrice: 2.50,
+          note: "90% 缓存折扣 · 100万上下文 · 流程稳",
+        },
+        {
+          vendor: "OpenAI 官方",
+          model: "gpt-4.1-mini",
+          displayName: "OpenAI GPT-4.1 mini [付费·不训练]",
+          baseUrl: "https://api.openai.com/v1",
+          inPrice: 0.40,
+          cachePrice: 0.10,
+          outPrice: 1.60,
+          note: "指令遵循极严 · 75% 缓存折扣",
+        },
+        {
+          vendor: "Google Gemini 付费版",
+          model: "gemini-3.8-flash",
+          displayName: "Google Gemini 3.8 Flash [付费·不训练]",
+          baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+          inPrice: 0.75,
+          cachePrice: 0.075,
+          outPrice: 3.75,
+          note: "强推理旗舰速度 · 复杂 15 步流程极稳",
+        },
+        {
+          vendor: "Google Gemini 付费版",
+          model: "gemini-helium",
+          displayName: "Google Gemini Helium [付费·不训练]",
+          baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+          inPrice: 1.50,
+          cachePrice: 0.15,
+          outPrice: 7.50,
+          note: "最新旗舰主力 · 复杂长流程最强听话度",
+        },
+        {
+          vendor: "Mistral AI (欧洲官方)",
+          model: "mistral-medium-latest",
+          displayName: "Mistral Medium 付费版 [付费·不训练]",
+          baseUrl: "https://api.mistral.ai/v1",
+          inPrice: 1.50,
+          cachePrice: 0.15,
+          outPrice: 7.50,
+          note: "欧洲大厂旗舰 · 90% 缓存折扣",
+        },
+      ];
+
+      function renderPaidCostCalculator() {
+        const tbody = $("paidCalcTbody");
+        const sumEl = $("calcTokenSummary");
+        if (!tbody) return;
+        const promptChars = Math.max(0, Number($("calcPromptChars").value) || 0);
+        const dailyReplies = Math.max(1, Number($("calcDailyReplies").value) || 1);
+        const lang = $("calcPromptLang").value || "mixed";
+        const usdCny = Math.max(1, Number($("calcUsdCny").value) || 7.25);
+        const useCache = !!$("calcUseCache").checked;
+
+        const tokPerChar = lang === "zh" ? 1.15 : (lang === "en" ? 0.26 : 0.75);
+        const promptTok = Math.round(promptChars * tokPerChar);
+        const avgHistTok = 1500;
+        const avgOutTok = 150;
+        const totalInTok = promptTok + avgHistTok;
+        const cacheHitRatio = useCache ? 0.80 : 0.0;
+        const cachedTok = Math.round(promptTok * cacheHitRatio);
+        const freshInTok = Math.max(0, totalInTok - cachedTok);
+
+        if (sumEl) {
+          sumEl.textContent = "";
+          const left = document.createElement("div");
+          left.textContent = "📊 估算单条请求：系统提示词 ≈ " + promptTok.toLocaleString() + " + 历史 ≈ " + avgHistTok.toLocaleString() + " = " + totalInTok.toLocaleString() + " 输入 Token，输出 ≈ " + avgOutTok + " Token";
+          const right = document.createElement("div");
+          right.className = "muted";
+          right.textContent = useCache
+            ? ("⚡ 已计入 80% 前缀缓存命中（缓存 " + cachedTok.toLocaleString() + " + 新算 " + freshInTok.toLocaleString() + " Token/条）")
+            : "未启用前缀缓存折扣（按 100% 标准原价测算）";
+          sumEl.appendChild(left);
+          sumEl.appendChild(right);
+        }
+
+        const rows = PAID_BIGTECH_MODELS.map((m) => {
+          const perReqUsd = ((freshInTok * m.inPrice) + (cachedTok * m.cachePrice) + (avgOutTok * m.outPrice)) / 1000000;
+          const dayUsd = perReqUsd * dailyReplies;
+          const monthUsd = dayUsd * 30;
+          return { ...m, perReqUsd, dayUsd, monthUsd };
+        }).sort((a, b) => a.monthUsd - b.monthUsd);
+
+        tbody.textContent = "";
+        for (const item of rows) {
+          const tr = document.createElement("tr");
+
+          const tdModel = document.createElement("td");
+          const mTitle = document.createElement("div");
+          mTitle.style.fontWeight = "700";
+          mTitle.textContent = item.vendor;
+          const mSub = document.createElement("div");
+          mSub.className = "muted";
+          mSub.style.fontFamily = "monospace";
+          mSub.style.fontSize = "12px";
+          mSub.textContent = item.model;
+          tdModel.appendChild(mTitle);
+          tdModel.appendChild(mSub);
+          tr.appendChild(tdModel);
+
+          const tdNote = document.createElement("td");
+          tdNote.style.fontSize = "12.5px";
+          tdNote.textContent = item.note;
+          tr.appendChild(tdNote);
+
+          const tdPrice = document.createElement("td");
+          tdPrice.style.fontSize = "12px";
+          tdPrice.textContent = "入 $" + item.inPrice + " / 缓 $" + item.cachePrice + " / 出 $" + item.outPrice;
+          tr.appendChild(tdPrice);
+
+          const tdDay = document.createElement("td");
+          const dayMain = document.createElement("div");
+          dayMain.className = "paid-price-main";
+          dayMain.textContent = "$" + item.dayUsd.toFixed(2) + " / 天";
+          const daySub = document.createElement("div");
+          daySub.className = "paid-price-sub";
+          daySub.textContent = "约 ¥" + (item.dayUsd * usdCny).toFixed(2) + " / 天";
+          tdDay.appendChild(dayMain);
+          tdDay.appendChild(daySub);
+          tr.appendChild(tdDay);
+
+          const tdMonth = document.createElement("td");
+          const monMain = document.createElement("div");
+          monMain.className = "paid-price-main";
+          monMain.textContent = "$" + item.monthUsd.toFixed(2) + " / 月";
+          const monSub = document.createElement("div");
+          monSub.className = "paid-price-sub";
+          monSub.textContent = "约 ¥" + (item.monthUsd * usdCny).toFixed(1) + " / 月";
+          tdMonth.appendChild(monMain);
+          tdMonth.appendChild(monSub);
+          tr.appendChild(tdMonth);
+
+          const tdAct = document.createElement("td");
+          const addBtn = document.createElement("button");
+          addBtn.type = "button";
+          addBtn.className = "btn-sm btn-primary";
+          addBtn.textContent = "➕ 一键接入";
+          addBtn.onclick = () => {
+            openChannelModal({
+              id: "",
+              name: item.displayName,
+              model: item.model,
+              base_url: item.baseUrl,
+              priority: 1,
+              daily_limit: 0,
+              rpm_limit: 0,
+              enabled: true,
+              use_proxy: true,
+              proxy_url: "",
+            }, false);
+            $("modalTitle").textContent = "接入大厂付费渠道 - " + item.vendor;
+            showToast("已预填 " + item.model + " 官方地址，粘贴付费 API Key 后保存即可", "ok");
+          };
+          tdAct.appendChild(addBtn);
+          tr.appendChild(tdAct);
+
+          tbody.appendChild(tr);
+        }
+      }
+      for (const cid of ["calcPromptChars", "calcDailyReplies", "calcPromptLang", "calcUsdCny", "calcUseCache"]) {
+        const el = $(cid);
+        if (el) {
+          el.addEventListener("input", renderPaidCostCalculator);
+          el.addEventListener("change", renderPaidCostCalculator);
+        }
+      }
+      renderPaidCostCalculator();
       $("statJumpChannels").onclick = () => switchTab("channels");
       $("statJumpLogs").onclick = () => switchTab("logs");
       $("quickGoChannelsBtn").onclick = () => switchTab("channels");
@@ -3427,7 +4134,7 @@
             sub.style.marginTop = "8px";
             sub.style.fontWeight = "600";
             sub.style.fontSize = "12.5px";
-            sub.style.color = "#b91c1c";
+            sub.style.color = "var(--danger)";
             sub.textContent = "🔴 已下架 / 实测不可用（建议停用或删除，已自动勾选）：";
             card.appendChild(sub);
             for (const r of acc.retired) {
@@ -3471,7 +4178,7 @@
               sub.style.marginTop = "8px";
               sub.style.fontWeight = "600";
               sub.style.fontSize = "12.5px";
-              sub.style.color = "#15803d";
+              sub.style.color = "var(--success)";
               sub.textContent = "⭐ 推荐加入（已自动勾选，可直接点右下角一键同步）：";
               card.appendChild(sub);
               for (const nm of recList) card.appendChild(buildScanNewModelRow(nm));
@@ -3482,7 +4189,7 @@
               sub.style.marginTop = "8px";
               sub.style.fontWeight = "600";
               sub.style.fontSize = "12.5px";
-              sub.style.color = "#1d4ed8";
+              sub.style.color = "var(--primary)";
               sub.textContent = "💡 可选备用（默认未勾，按需选择）：";
               card.appendChild(sub);
               for (const nm of optList) card.appendChild(buildScanNewModelRow(nm));
@@ -3660,6 +4367,33 @@
         selectedChannelIds.clear();
         renderChannels((lastState && lastState.channels) || []);
       };
+
+      async function runBatchToggleChannels(targetEnabled) {
+        const actionZh = targetEnabled ? "启用" : "停用";
+        const channels = (lastState && lastState.channels) || [];
+        const picked = channels.filter((ch) => selectedChannelIds.has(ch.id));
+        if (!picked.length) {
+          showToast("请先勾选要" + actionZh + "的渠道", "err");
+          return;
+        }
+        const disBtn = $("batchDisableChannelsBtn");
+        const enaBtn = $("batchEnableChannelsBtn");
+        if (disBtn) disBtn.disabled = true;
+        if (enaBtn) enaBtn.disabled = true;
+        try {
+          const r = await apiFetch("/api/admin/channels/batch-toggle", {
+            method: "POST",
+            body: JSON.stringify({ ids: picked.map((c) => c.id), enabled: !!targetEnabled }),
+          });
+          showToast(r.message || ("已批量" + actionZh + " " + picked.length + " 条渠道"), "ok");
+          await loadState();
+        } catch (e) {
+          showToast("批量" + actionZh + "失败：" + e.message, "err");
+          syncChannelBatchBar((lastState && lastState.channels) || []);
+        }
+      }
+      $("batchDisableChannelsBtn").onclick = () => runBatchToggleChannels(false);
+      $("batchEnableChannelsBtn").onclick = () => runBatchToggleChannels(true);
 
       $("batchDeleteChannelsBtn").onclick = async () => {
         const channels = (lastState && lastState.channels) || [];
